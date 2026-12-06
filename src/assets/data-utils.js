@@ -7,9 +7,9 @@ function parseInput(s){
  return d.getUTCFullYear()===+year&&d.getUTCMonth()===+month-1&&d.getUTCDate()===+day&&d.getUTCHours()===+hour&&d.getUTCMinutes()===+minute&&d.getUTCSeconds()===+second?t:NaN;
 }
 
-function lower(t){let lo=0,hi=data.times.length;while(lo<hi){const m=(lo+hi)>>>1;if(data.times[m]<t)lo=m+1;else hi=m;}return lo;}
+function lower(t){let lo=0,hi=data.times.length;while(lo<hi){const m=Math.floor((lo+hi)/2);if(data.times[m]<t)lo=m+1;else hi=m;}return lo;}
 
-function upper(t){let lo=0,hi=data.times.length;while(lo<hi){const m=(lo+hi)>>>1;if(data.times[m]<=t)lo=m+1;else hi=m;}return lo;}
+function upper(t){let lo=0,hi=data.times.length;while(lo<hi){const m=Math.floor((lo+hi)/2);if(data.times[m]<=t)lo=m+1;else hi=m;}return lo;}
 
 function nearest(t){const i=lower(t);if(!i)return 0;if(i>=data.rows)return data.rows-1;return t-data.times[i-1]<=data.times[i]-t?i-1:i;}
 
@@ -24,17 +24,101 @@ function formatDuration(ms,daysLabel='d',withMilliseconds=false){
 
 function limits(){const a=data.times[0],b=data.times.at(-1);return [a,b>a?b:a+Math.max(data.cadence,1000)];}
 
-function sizeCanvas(canvas){const r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2),w=Math.max(1,Math.round(r.width)),h=Math.max(1,Math.round(r.height));if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);return {ctx,w,h};}
+function canvasDimensions(canvas){
+ const r=canvas.getBoundingClientRect();
+ return {w:Math.max(1,Math.round(r.width)),h:Math.max(1,Math.round(r.height)),dpr:Math.min(window.devicePixelRatio||1,2)};
+}
+function sizeCanvas(canvas,{w,h,dpr}=canvasDimensions(canvas)){
+ const width=Math.round(w*dpr),height=Math.round(h*dpr);
+ if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+ const ctx=canvas.getContext('2d');
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ return {ctx,w,h,dpr};
+}
 
-function collect(s,lo,hi,target){const result=[];let level=null;const perPixel=(hi-lo+1)/Math.max(target,1);for(const l of s.levels)if(l.block<=perPixel)level=l;for(const [start,end]of data.segments){let a=Math.max(lo,start),b=Math.min(hi,end);if(a>b)continue;result.push(-1);if(!level){for(let j=a;j<=b;j++)result.push(j);}else{let j=a,block=level.block;while(j<=b&&j%block)result.push(j++);while(j+block-1<=b){const k=Math.floor(j/block),mi=level.min[k],ma=level.max[k];if(mi===4294967295)result.push(-1);else if(level.missing[k]){for(let p=j;p<j+block;p++)result.push(p);}else if(mi===ma)result.push(j,j+block-1);else if(mi<ma)result.push(mi,ma);else result.push(ma,mi);j+=block;}while(j<=b)result.push(j++);}}return result;}
-
-function yRange(s,points){
- let min=Infinity,max=-Infinity;
- for(const i of points)if(i>=0&&Number.isFinite(s.values[i])){
-  min=Math.min(min,s.values[i]);max=Math.max(max,s.values[i]);
+function extrema(s,lo,hi){
+ const {values,levels}=s;
+ let min=-1,max=-1;
+ while(lo<=hi){
+  let a=lo,b=lo,step=1;
+  for(let k=levels.length-1;k>=0;k--){
+   const level=levels[k],block=level.block;
+   if(lo%block||lo+block-1>hi)continue;
+   const index=lo/block;
+   a=level.min[index];b=level.max[index];step=block;
+   break;
+  }
+  if(Number.isFinite(values[a])){
+   if(min<0||values[a]<values[min])min=a;
+   if(max<0||values[b]>values[max])max=b;
+  }
+  lo+=step;
  }
- if(min===Infinity)return {min:0,max:1,extent:null};
- const extent=[min,max];
+ return [min,max];
+}
+
+function runAt(runs,index,useEnd){
+ let lo=0,hi=runs.length/2;
+ while(lo<hi){
+  const mid=Math.floor((lo+hi)/2);
+  if(runs[mid*2+(useEnd?1:0)]<index)lo=mid+1;
+  else hi=mid;
+ }
+ return lo;
+}
+
+// In a crowded time pixel, keep up to eight continuous fragments. If there
+// are more, preserve the edge fragments and draw the interior extrema as
+// disconnected markers. Each plotted line remains within one original run.
+function collect(s,lo,hi,target,from=data.times[lo],to=data.times[hi]){
+ const result=[],{runs}=s;
+ const pixels=Math.max(1,Math.floor(target));
+ let lastRun=-1,lastEnd=-2;
+ function append(run,a,b,exact){
+  a=Math.max(a,runs[run*2]);b=Math.min(b,runs[run*2+1]);
+  if(lastRun!==run||lastEnd+1!==a)result.push(-1);
+  if(exact){
+   for(let i=a;i<=b;i++)result.push(i);
+  }else{
+   const [min,max]=extrema(s,a,b);
+   result.push(a);
+   for(const i of [Math.min(min,max),Math.max(min,max)])if(i>a&&i<b&&result.at(-1)!==i)result.push(i);
+   if(b>a)result.push(b);
+  }
+  lastRun=run;lastEnd=b;
+ }
+ function band(a,b,exact=false){
+  if(a>b)return;
+  const first=runAt(runs,a,true),end=runAt(runs,b+1,false);
+  if(end-first<=8||exact){
+   for(let run=first;run<end;run++)append(run,a,b,exact);
+   return;
+  }
+  append(first,a,b,false);
+  const [min,max]=extrema(s,runs[first*2+1]+1,runs[(end-1)*2]-1);
+  result.push(-1,Math.min(min,max));
+  if(min!==max)result.push(-1,Math.max(min,max));
+  append(end-1,a,b,false);
+ }
+ if(hi-lo+1<=pixels*4){
+  band(lo,hi,true);
+ }else{
+  let start=Math.max(lo,lower(from));
+  band(lo,start-1);
+  const end=Math.min(hi+1,upper(to));
+  for(let pixel=1;pixel<=pixels&&start<end;pixel++){
+   const next=pixel===pixels?end:Math.min(end,lower(from+(to-from)*pixel/pixels));
+   if(next>start){band(start,next-1);start=next;}
+  }
+  band(start,hi);
+ }
+ return result;
+}
+
+function yRange(s,lo,hi){
+ const [low,high]=extrema(s,lo,hi);
+ if(low<0)return {min:0,max:1,extent:null};
+ const min=s.values[low],max=s.values[high],extent=[min,max];
  if(min===max){
   const pad=Math.max(Math.abs(min)*.05,1);
   return {min:min-pad,max:max+pad,extent};

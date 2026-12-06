@@ -4,10 +4,10 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const source=name=>fs.readFileSync(path.join(__dirname,'../src/assets',name),'utf8');
-async function parse(text){
+async function parse(text,read=async()=>text){
  const messages=[],ctx=vm.createContext({self:{postMessage:m=>messages.push(m)}});
  vm.runInContext(source('worker.js')+';workerMain()',ctx);
- await ctx.self.onmessage({data:{name:'synthetic.csv',text:async()=>text}});
+ await ctx.self.onmessage({data:{name:'synthetic.csv',text:read}});
  return messages.at(-1);
 }
 const csv=rows=>'Timestamp,A\n'+rows.join('\n');
@@ -267,4 +267,148 @@ test('App: per-signal Y bounds below combined plot share validation and state ac
  assert.equal(run('charts[1].combinedControls.hidden'),true);
  run("charts[0].autoInput.checked=true;charts[0].autoInput.dispatch('change')");
  assert.equal(run('charts[0].autoY'),true);assert.equal(run('charts[0].errorKey'),null);
+});
+
+test('Rendering: missing values every 64 rows keep draw work proportional to width and preserve peaks',async()=>{
+ const start=Date.UTC(2026,0,1),n=16384,peak=8365;
+ const {data}=await parse(csv(Array.from({length:n},(_,i)=>{
+  const t=start+(i+(i>=8000?100:0))*1000;
+  return new Date(t).toISOString().slice(0,-1)+','+(i%64===0?'':i===peak?1000:i===peak+1?-900:i%31);
+ })));
+ const c=utils(data),width=64,points=c.collect(data.series[0],0,n-1,width);
+ assert.equal(data.missing,n/64);
+ assert.equal(data.gaps,1);
+ assert.ok(points.length<=width*42,points.length);
+ assert.ok(points.includes(peak)&&points.includes(peak+1));
+ let previous=-1,last=-1;
+ for(const i of points){
+  if(i<0){previous=-1;continue;}
+  assert.ok(i>last,'displayed indices remain in source order');
+  if(previous>=0){
+   assert.ok(data.times[i]-data.times[previous]<data.gapLimit*64);
+   assert.ok(!data.series[0].values.subarray(previous,i+1).some(v=>!Number.isFinite(v)));
+   assert.ok(!(previous<8000&&i>=8000));
+  }
+  previous=last=i;
+ }
+ const first=peak-3,lastInView=peak+2;
+ const detailed=c.collect(data.series[0],first,lastInView,width);
+ assert.deepEqual(Array.from(detailed).filter(i=>i>=0),Array.from({length:6},(_,i)=>first+i));
+ assert.deepEqual(Array.from(c.yRange(data.series[0],peak,peak+1).extent),[-900,1000]);
+ assert.deepEqual(Array.from(c.yRange(data.series[0],peak-1,peak-1).extent),[(peak-1)%31,(peak-1)%31]);
+ assert.equal(c.yRange(data.series[0],64,64).extent,null);
+});
+
+test('Rendering: dense singleton fragments retain edge samples and draw extrema without false lines',async()=>{
+ const t='2026-01-01 00:00:00';
+ const {data}=await parse(csv(Array.from({length:100},(_,i)=>t+','+(i%2?'':i===30?888:i===54?-222:1))));
+ const c=utils(data),result=trace(c,data,1);
+ assert.equal(data.duplicates,99);
+ assert.deepEqual(result.lines,[]);
+ assert.deepEqual(result.markers.map(v=>v.slice(0,2)),[[0,1],[30,888],[54,-222],[98,1]]);
+});
+
+test('CSV: stable sorting preserves duplicate value order across all accepted columns',async()=>{
+ const {data}=await parse('Timestamp,A,Text,B\n2026-01-01 00:00:02,5,x,50\n2026-01-01 00:00:00,3,y,30\n2026-01-01 00:00:00,4,z,40');
+ assert.equal(data.sorted,true);
+ assert.deepEqual(Array.from(data.series[0].values),[3,4,5]);
+ assert.deepEqual(Array.from(data.series[1].values),[30,40,50]);
+ assert.deepEqual(Array.from(data.ignored),['Text']);
+});
+
+test('App: cancellation, replacement and worker errors preserve the last good archive',async()=>{
+ const {run,get,ctx}=await mounted();
+ const workers=[],created=[],revoked=[];
+ ctx.Blob=Blob;
+ ctx.URL={createObjectURL(){const url='blob:test/'+created.length;created.push(url);return url;},revokeObjectURL(url){revoked.push(url);}};
+ ctx.Worker=class{
+  constructor(){workers.push(this);}
+  postMessage(file){this.file=file;if(file.name==='cannot-send.csv')throw Error('postMessage');}
+  terminate(){this.terminated=(this.terminated||0)+1;}
+ };
+ run("setMeasurement('A',0);setMeasurement('B',4);setManualY(charts[0],-20,30);loadFile({name:'cancel.csv'})");
+ const initial=run('data'),delta=run('window.HMIApp.inspect().measurement.delta');
+ const stale=workers[0].onmessage;
+ assert.equal(get('workspace').inert,true);
+ get('cancelLoad').dispatch('click');
+ assert.equal(workers[0].terminated,1);
+ assert.equal(get('loading').hidden,true);
+ assert.equal(get('workspace').inert,false);
+ assert.equal(run('progressState'),null);
+ stale({data:{data:{rows:0}}});
+ run("loadFile({name:'replace.csv'})");
+ const superseded=workers[1].onmessage;
+ run("loadFile({name:'active.csv'})");
+ superseded({data:{progress:'progressSort'}});
+ superseded({data:{data:{rows:0}}});
+ assert.equal(run('progressState.args.file'),'active.csv');
+ workers[2].onmessage({data:{error:'errorDates'}});
+ assert.equal(run('data'),initial);
+ assert.equal(run('window.HMIApp.inspect().measurement.delta'),delta);
+ assert.equal(run('JSON.stringify(charts[0].manualRange)'),'[-20,30]');
+ run("loadFile({name:'cannot-send.csv'})");
+ assert.equal(get('loading').hidden,true);
+ assert.equal(run('errorState.key'),'errorRead');
+ run("loadFile({name:'cannot-receive.csv'})");
+ workers[4].onmessageerror();
+ assert.equal(run('errorState.key'),'errorRead');
+ run("loadFile({name:'retry.csv'})");
+ workers[5].onmessage({data:{data:{...initial,fileName:'retry.csv'}}});
+ assert.equal(run('data.fileName'),'retry.csv');
+ assert.equal(run('window.HMIApp.inspect().measurement.delta'),null);
+ assert.equal(run('charts[0].autoY'),true);
+ assert.ok(workers.every(w=>w.terminated===1&&w.onmessage===null&&w.onerror===null&&w.onmessageerror===null));
+ ctx.Worker=class{constructor(){throw Error('Worker unavailable');}};
+ run("loadFile({name:'fail-to-start.csv'})");
+ assert.equal(run('errorState.key'),'errorWorker');
+ assert.deepEqual(revoked,created);
+});
+
+test('App: cursor updates are batched without collecting series or repainting the overview',async()=>{
+ const {run,ctx}=await mounted(),frames=[];
+ ctx.requestAnimationFrame=callback=>frames.push(callback);
+ run(`drawPending=false;
+     paintTheme=()=>({colors:['#333']});
+     const calls={base:0,overview:0,overlay:0};
+     drawPlot=()=>calls.base++;drawOverview=()=>calls.overview++;drawPlotCursors=()=>calls.overlay++;
+     scheduleDraw()`);
+ frames.shift()();
+ run("setHover(data.times[0]);setHover(data.times[3]);setMeasurement('A',0);setMeasurement('B',4)");
+ assert.equal(frames.length,1);
+ frames.shift()();
+ assert.equal(run('hover'),3);
+ assert.equal(run('window.HMIApp.inspect().hover.values[0]'),run('data.series[0].values[3]'));
+ assert.equal(run('JSON.stringify(calls)'),'{"base":1,"overview":1,"overlay":2}');
+ run('pan(.3);zoom(.5)');
+ frames.shift()();
+ assert.equal(run('JSON.stringify(calls)'),'{"base":2,"overview":2,"overlay":3}');
+});
+
+test('CSV: a read error returns a worker failure without preparing data',async()=>{
+ const result=await parse('',async()=>{throw Error('read denied');});
+ assert.equal(result.error,'read denied');
+ assert.equal(result.data,undefined);
+});
+
+test('Overview: navigation reuses the trace, and theme, size and source changes invalidate it',async()=>{
+ const {run,get}=await mounted();
+ const paint=Object.fromEntries(['setTransform','clearRect','fillRect','strokeRect','save','restore',
+  'beginPath','rect','clip','moveTo','lineTo','stroke','arc','fill'].map(method=>[method,()=>{}]));
+ let width=800;
+ for(const name of ['overview','overviewSelection']){
+  get(name).getContext=()=>paint;
+  get(name).getBoundingClientRect=()=>({width,height:66});
+ }
+ run(`const originalCollect=collect;
+      let collections=0;
+      collect=(...args)=>{collections++;return originalCollect(...args);};
+      const testTheme={};
+      drawOverview(testTheme);zoom(.5);drawOverview(testTheme)`);
+ assert.equal(run('collections'),1);
+ get('overview').width=1; // The CSS viewport size determines when the backing store changes.
+ width=760;
+ run('drawOverview(testTheme);document.documentElement.dataset.theme="dark";drawOverview(testTheme)');
+ assert.equal(run('collections'),3);
+ run("fixture.series.push({...fixture.series[0],name:'Other'});mountData(fixture);drawOverview(testTheme);charts[0].series.visible=false;drawOverview(testTheme)");
+ assert.equal(run('collections'),5);
 });

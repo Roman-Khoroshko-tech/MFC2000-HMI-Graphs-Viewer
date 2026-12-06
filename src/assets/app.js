@@ -4,6 +4,8 @@ const pad=n=>String(n).padStart(2,'0');
 const palette={light:['#157568','#b35b1c','#346faf','#ab497b','#7c59ae','#257d92','#7c6b17'],dark:['#62c9b3','#f4ad71','#91baff','#e792bc','#bda0ec','#80cbdc','#d3c16d']};
 const locales={uk:'uk-UA',pl:'pl-PL',en:'en-GB'};
 const combinedPlot={canvas:$('combinedCanvas'),geometry:null};
+const overview=$('overview'),overviewSelection=$('overviewSelection');
+let overviewBase=null,baseDirty=false,theme;
 const panSliderMax=1000;
 let measurement={A:null,B:null,active:'A'};
 let lang='uk';
@@ -199,7 +201,10 @@ function updateChartVisibility(){
 }
 function mountData(d){
  combinedPlot.yPanState=null;
- drag=null;measurement={A:null,B:null,active:'A'};$('measureMode').checked=false;
+ if(drag)drag.canvas.style.cursor='crosshair';
+ if(overviewDrag)overview.style.cursor='';
+ combinedPlot.geometry=combinedPlot.cursorLayer=null;overviewBase=null;
+ drag=overviewDrag=null;measurement={A:null,B:null,active:'A'};$('measureMode').checked=false;
  data=d;charts=[];hover=-1;$('signals').replaceChildren();$('charts').replaceChildren();$('readings').replaceChildren();$('combinedLegend').replaceChildren();$('fileName').textContent=d.fileName;
  $('combinedScaleControls').replaceChildren();
  d.series.forEach((s,i)=>{
@@ -223,21 +228,59 @@ function mountData(d){
 }
 function mountEmptyWorkspace(){
  const names=['Frequency [Hz](float)','Motor Curr [A](float)','Motor Volt [V](float)','Cells Temp [°C](float)','Trafo Temp [°C](float)','Grid Voltage [V](float)','Curr. line [A](float)'];
- mountData({rows:0,fileName:'',times:new Float64Array(0),series:names.map(name=>({name,values:new Float64Array(0),levels:[]})),segments:[],cadence:5000,gapLimit:15000,skipped:0,missing:0,sorted:false,duplicates:0,gaps:0,ignored:[]});
+ mountData({rows:0,fileName:'',times:new Float64Array(0),series:names.map(name=>({name,values:new Float64Array(0),levels:[],runs:new Uint32Array(0)})),cadence:5000,gapLimit:15000,skipped:0,missing:0,sorted:false,duplicates:0,gaps:0,ignored:[]});
 }
-async function loadFile(file){
- if(!file)return;showError();worker?.terminate();$('loading').hidden=false;progressState={key:'progressRead',args:{file:file.name}};renderProgress();
- const url=URL.createObjectURL(new Blob(['('+workerMain.toString()+')()'],{type:'text/javascript'}));let active;
- try{active=worker=new Worker(url);}catch{URL.revokeObjectURL(url);$('loading').hidden=true;showError('errorWorker');return;}URL.revokeObjectURL(url);
- active.onmessage=e=>{if(worker!==active)return;if(e.data.progress){progressState={key:e.data.progress,args:e.data.args||{}};renderProgress();}else{active.terminate();worker=null;$('loading').hidden=true;if(e.data.error)showError(messages.uk[e.data.error]?e.data.error:'errorRead');else mountData(e.data.data);}};
- active.onerror=()=>{if(worker!==active)return;$('loading').hidden=true;active.terminate();worker=null;showError('errorRead');};active.postMessage(file);
+function stopLoad(){
+ if(!worker)return;
+ const active=worker;
+ worker=null;
+ active.onmessage=active.onerror=active.onmessageerror=null;
+ active.terminate();
+ progressState=null;
+ $('loading').hidden=true;
+ $('workspace').inert=false;
+ if(document.activeElement===$('cancelLoad'))$('openBtn').focus();
+}
+function loadFile(file){
+ if(!file)return;
+ stopLoad();showError();
+ let url,active;
+ try{
+  url=URL.createObjectURL(new Blob(['('+workerMain.toString()+')()'],{type:'text/javascript'}));
+  active=worker=new Worker(url);
+ }catch{showError('errorWorker');return;}
+ finally{if(url)URL.revokeObjectURL(url);}
+ $('loading').hidden=false;
+ $('workspace').inert=true;
+ $('cancelLoad').focus();
+ progressState={key:'progressRead',args:{file:file.name}};
+ renderProgress();
+ const fail=()=>{
+  if(worker!==active)return;
+  stopLoad();showError('errorRead');
+ };
+ active.onmessage=e=>{
+  if(worker!==active)return;
+  const result=e.data;
+  if(result.progress){
+   progressState={key:result.progress,args:result.args||{}};
+   renderProgress();
+   return;
+  }
+  stopLoad();
+  if(result.error)showError(messages.uk[result.error]?result.error:'errorRead');
+  else mountData(result.data);
+ };
+ active.onerror=active.onmessageerror=fail;
+ try{active.postMessage(file);}catch{fail();}
 }
 
 function paintTheme(){const css=getComputedStyle(document.documentElement),dark=document.documentElement.dataset.theme==='dark';return {grid:css.getPropertyValue('--et-border').trim(),muted:css.getPropertyValue('--et-muted').trim(),bg:css.getPropertyValue('--et-bg').trim(),surface:css.getPropertyValue('--et-surface').trim(),accent:css.getPropertyValue('--et-accent').trim(),onAccent:css.getPropertyValue('--et-on-accent').trim(),soft:css.getPropertyValue('--et-soft').trim(),colors:palette[dark?'dark':'light']};}
 function signalColor(s,theme){return theme.colors[s.colorIndex%theme.colors.length];}
 function chartSeries(c,lo,hi,width,top,height){
- const points=collect(c.series,lo,hi,width),visible=points.filter(i=>i>=0&&data.times[i]>=view[0]&&data.times[i]<=view[1]);
- const {min:rawMin,max:rawMax,extent}=yRange(c.series,visible);
+ const first=lower(view[0]),end=upper(view[1]);
+ const points=collect(c.series,lo,hi,width,...view);
+ const {min:rawMin,max:rawMax,extent}=yRange(c.series,first,end-1);
  const autoRange=niceAxis(rawMin,rawMax),[min,max]=c.autoY?autoRange:(c.manualRange||autoRange);
  if(c.yExtent?.[0]!==extent?.[0]||c.yExtent?.[1]!==extent?.[1])c.yPanOrigin=min;
  c.yExtent=extent;
@@ -247,7 +290,9 @@ function chartSeries(c,lo,hi,width,top,height){
 }
 function drawPlot(plot,series,theme){
  const combined=plot===combinedPlot;
- const {ctx,w,h}=sizeCanvas(plot.canvas),left=combined?20:w<450?58:76,right=20,top=15,bottom=48,pw=w-left-right,ph=h-top-bottom;if(pw<20)return;
+ const {ctx,w,h,dpr}=sizeCanvas(plot.canvas),left=combined?20:w<450?58:76,right=20,top=15,bottom=48,pw=w-left-right,ph=h-top-bottom;
+ plot.cursorLayer={w,h,dpr,lines:[]};
+ if(pw<20){plot.geometry=null;return;}
  plot.geometry={left,pw,top,ph,h};
  if(!data.rows){
   ctx.strokeStyle=theme.grid;ctx.lineWidth=1;ctx.beginPath();
@@ -256,6 +301,7 @@ function drawPlot(plot,series,theme){
  }
  const lo=Math.max(0,lower(view[0])-1),hi=Math.min(data.rows-1,upper(view[1]));
  const lines=series.map(c=>chartSeries(c,lo,hi,pw,top,ph));
+ plot.cursorLayer.lines=lines.map(({c,y})=>({c,y}));
  syncYPan(plot);
  const x=t=>left+(t-view[0])/(view[1]-view[0])*pw;
  ctx.font='11px "Segoe UI",Arial';ctx.lineWidth=1;ctx.textBaseline='middle';
@@ -273,11 +319,22 @@ function drawPlot(plot,series,theme){
  const {ticks,step}=timeTicks(...view,pw);
  for(const t of ticks){const xp=x(t);ctx.strokeStyle=theme.grid;ctx.beginPath();ctx.moveTo(xp,top);ctx.lineTo(xp,top+ph);ctx.stroke();const d=new Date(t);ctx.fillStyle=theme.muted;ctx.textAlign=xp>w-right-40?'right':xp<left+40?'left':'center';const time=pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+(step<60000?':'+pad(d.getUTCSeconds())+(step<1000?'.'+String(d.getUTCMilliseconds()).padStart(3,'0'):''):'');ctx.fillText(time,xp,top+ph+17);ctx.font='10px "Segoe UI",Arial';ctx.fillText(pad(d.getUTCDate())+'.'+pad(d.getUTCMonth()+1)+'.'+d.getUTCFullYear(),xp,top+ph+32);ctx.font='11px "Segoe UI",Arial';}
  ctx.save();ctx.beginPath();ctx.rect(left,top,pw,ph);ctx.clip();
- for(const {c,points,y,hasData} of lines){
+ for(const {c,points,y} of lines){
   const color=signalColor(c.series,theme),values=c.series.values;
   ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=1.4;ctx.lineJoin='round';
   traceSignal(ctx,points,values,i=>x(data.times[i]),y);
  }
+ ctx.restore();
+ if(!lines.some(line=>line.hasData)){ctx.fillStyle=theme.muted;ctx.textAlign='center';ctx.fillText(tr('noData'),left+pw/2,top+ph/2);}
+}
+function drawPlotCursors(plot,theme){
+ if(!plot.cursorLayer)return;
+ const {ctx}=sizeCanvas(plot.overlay,plot.cursorLayer),{lines}=plot.cursorLayer;
+ if(!data.rows||!plot.geometry||hover<0&&!$('measureMode').checked)return;
+ const {left,pw,top,ph}=plot.geometry;
+ const x=t=>left+(t-view[0])/(view[1]-view[0])*pw;
+ ctx.font='11px "Segoe UI",Arial';ctx.textBaseline='middle';
+ ctx.save();ctx.beginPath();ctx.rect(left,top,pw,ph);ctx.clip();
  if(hover>=0&&data.times[hover]>=view[0]&&data.times[hover]<=view[1]){
   const xp=x(data.times[hover]);
   ctx.strokeStyle=theme.muted;ctx.lineWidth=1;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(xp,top);ctx.lineTo(xp,top+ph);ctx.stroke();ctx.setLineDash([]);
@@ -288,7 +345,6 @@ function drawPlot(plot,series,theme){
  }
  drawMeasurement(ctx,x,top,ph,theme);
  ctx.restore();
- if(!lines.some(line=>line.hasData)){ctx.fillStyle=theme.muted;ctx.textAlign='center';ctx.fillText(tr('noData'),left+pw/2,top+ph/2);}
 }
 function overviewScale(width){
  const left=2,pw=Math.max(1,width-2*left),[start,end]=limits();
@@ -300,36 +356,64 @@ function overviewScale(width){
   : null;
  return {left,pw,start,timePerPixel,x,xa,xb,canMove,handle};
 }
-function drawOverview(){
- const theme=paintTheme(),{ctx,w,h}=sizeCanvas($('overview'));
- if(!data.rows){ctx.fillStyle=theme.bg;ctx.fillRect(2,4,w-4,h-8);ctx.strokeStyle=theme.grid;ctx.strokeRect(2,4,w-4,h-8);return;}
- const {left,pw,x,xa,xb}=overviewScale(w);
- const s=data.series.find(s=>s.visible)||data.series[0],points=collect(s,0,data.rows-1,pw),{min,max}=yRange(s,points),y=v=>8+(max-v)/(max-min)*(h-16);
- ctx.fillStyle=theme.bg;ctx.fillRect(left,4,pw,h-8);ctx.save();ctx.beginPath();ctx.rect(left,4,pw,h-8);ctx.clip();ctx.strokeStyle=theme.muted;ctx.lineWidth=1;ctx.fillStyle=theme.muted;
- traceSignal(ctx,points,s.values,i=>x(data.times[i]),y);
+function drawOverview(theme){
+ const canvasSize=canvasDimensions(overview);
+ const {w,h,dpr}=canvasSize,s=data.series.find(s=>s.visible)||data.series[0];
+ const themeName=document.documentElement.dataset.theme;
+ if(!overviewBase||overviewBase.w!==w||overviewBase.h!==h||overviewBase.dpr!==dpr||overviewBase.s!==s||overviewBase.themeName!==themeName){
+  const {ctx}=sizeCanvas(overview,canvasSize);
+  overviewBase={...canvasSize,s,themeName};
+  ctx.fillStyle=theme.bg;ctx.fillRect(2,4,w-4,h-8);
+  if(data.rows){
+   const {left,pw,x}=overviewScale(w);
+   const points=collect(s,0,data.rows-1,pw),{min,max}=yRange(s,0,data.rows-1),y=v=>8+(max-v)/(max-min)*(h-16);
+   ctx.save();ctx.beginPath();ctx.rect(left,4,pw,h-8);ctx.clip();ctx.strokeStyle=ctx.fillStyle=theme.muted;ctx.lineWidth=1;
+   traceSignal(ctx,points,s.values,i=>x(data.times[i]),y);
+   ctx.restore();
+  }else{ctx.strokeStyle=theme.grid;ctx.strokeRect(2,4,w-4,h-8);}
+ }
+ const {ctx}=sizeCanvas(overviewSelection,canvasSize);
+ if(!data.rows)return;
+ const {left,pw,xa,xb}=overviewScale(w);
+ ctx.save();ctx.beginPath();ctx.rect(left,4,pw,h-8);ctx.clip();
  ctx.globalAlpha=.72;ctx.fillStyle=theme.surface;ctx.fillRect(left,4,xa-left,h-8);ctx.fillRect(xb,4,left+pw-xb,h-8);ctx.globalAlpha=.13;ctx.fillStyle=theme.accent;ctx.fillRect(xa,4,xb-xa,h-8);ctx.globalAlpha=1;ctx.strokeStyle=theme.accent;ctx.strokeRect(xa,4,Math.max(1,xb-xa),h-8);
  for(const xx of[xa,xb]){ctx.fillStyle=theme.accent;ctx.fillRect(xx-3,h/2-10,6,20);ctx.fillStyle=theme.onAccent;ctx.fillRect(xx-.5,h/2-6,1,12);}
  ctx.restore();
 }
 function scheduleDraw(){
+ baseDirty=true;
+ scheduleCursorDraw();
+}
+function scheduleCursorDraw(){
  if(drawPending||!data)return;drawPending=true;
  requestAnimationFrame(()=>{
   drawPending=false;
-  const theme=paintTheme(),visibleCharts=charts.filter(c=>c.series.visible);
-  for(const c of charts)c.dot.style.background=c.color.style.background=c.legendDot.style.background=signalColor(c.series,theme);
-  if($('combineCharts').checked){
-   if(visibleCharts.length)drawPlot(combinedPlot,visibleCharts,theme);
-  }else{
-   for(const c of visibleCharts)drawPlot(c,[c],theme);
+  const visible=charts.filter(c=>c.series.visible);
+  const combined=$('combineCharts').checked;
+  const plots=combined?(visible.length?[combinedPlot]:[]):visible;
+  if(baseDirty){
+   baseDirty=false;
+   theme=paintTheme();
+   for(const c of charts)c.dot.style.background=c.color.style.background=c.legendDot.style.background=signalColor(c.series,theme);
+   for(const plot of plots)drawPlot(plot,combined?visible:[plot],theme);
+   drawOverview(theme);
   }
-  drawOverview();
+  if(hoverDirty){hoverDirty=false;updateHover();}
+  for(const plot of plots)drawPlotCursors(plot,theme);
  });
 }
+let hoverDirty=false;
+
 function updateHover(){
  $('cursorTime').textContent=!data?.rows?'—':hover>=0?formatTime(data.times[hover]):tr('cursorHint');if(!data)return;
  for(const c of charts){const s=c.series,val=hover>=0?s.values[hover]:NaN;const text=hover>=0?formatValue(val)+(s.unit?' '+s.unit:''):'';c.readingValue.textContent=text||'—';}
 }
-function setHover(t){if(!data?.rows)return;const i=nearest(t);hover=Math.abs(data.times[i]-t)>data.gapLimit&&data.times[i]!==t?-1:i;updateHover();scheduleDraw();}
+function setHover(t){
+ if(!data?.rows)return;
+ const i=nearest(t),next=Math.abs(data.times[i]-t)>data.gapLimit&&data.times[i]!==t?-1:i;
+ if(next===hover)return;
+ hover=next;hoverDirty=true;scheduleCursorDraw();
+}
 function updateMeasurement(){
  const enabled=!!data?.rows&&$('measureMode').checked;
  $('measureMode').disabled=!data?.rows;
@@ -345,11 +429,11 @@ function setMeasurement(key,index,advance=false){
  if(measurement[key]===index&&measurement.active===key&&!advance)return;
  measurement[key]=index;measurement.active=key;
  if(advance&&key==='A'&&measurement.B===null)measurement.active='B';
- updateMeasurement();scheduleDraw();
+ updateMeasurement();scheduleCursorDraw();
 }
 function clearMeasurement(){
  drag=null;measurement={A:null,B:null,active:'A'};
- updateMeasurement();scheduleDraw();
+ updateMeasurement();scheduleCursorDraw();
 }
 function measurementLabelY(key,top){return top+(key==='A'?10:29);}
 function measurementLabelX(x,left,right){return Math.max(left+10,Math.min(right-10,x));}
@@ -372,7 +456,7 @@ function toggleMeasurement(){
   if($('measureMode').checked)canvas.setAttribute('aria-describedby','measureInstructions');
   else canvas.removeAttribute('aria-describedby');
  }
- updateMeasurement();scheduleDraw();
+ updateMeasurement();scheduleCursorDraw();
 }
 $('measureMode').addEventListener('change',toggleMeasurement);
 $('clearMeasurement').addEventListener('click',clearMeasurement);
@@ -399,10 +483,11 @@ function measurementHit(plot,event){
 function bindChart(c){
  const canvas=c.canvas;
  const plotArea=element('div','plot-with-y-pan');
+ const overlay=c.overlay=element('canvas','plot-overlay');overlay.setAttribute('aria-hidden','true');
  const yLabel=element('label','y-pan'),yCaption=element('span','','Y'),yInput=element('input');
  yInput.type='range';yInput.max=String(panSliderMax);yInput.step='any';yInput.disabled=true;
  yInput.setAttribute('aria-orientation','vertical');
- yLabel.append(yCaption,yInput);canvas.before(plotArea);plotArea.append(canvas,yLabel);c.yPan=yInput;
+ yLabel.append(yCaption,yInput);canvas.before(plotArea);plotArea.append(canvas,overlay,yLabel);c.yPan=yInput;
  yInput.addEventListener('input',()=>{
   if(yInput.disabled)return;
   if(c===combinedPlot){panCombinedY(yInput.valueAsNumber);return;}
@@ -472,7 +557,7 @@ function bindChart(c){
  const cancelDrag=e=>{if(ownsDrag(e)){drag=null;canvas.style.cursor='crosshair';}};
  canvas.addEventListener('lostpointercapture',cancelDrag);
  canvas.addEventListener('pointercancel',cancelDrag);
- canvas.addEventListener('pointerleave',e=>{if(!drag&&e.pointerType!=='touch'){hover=-1;updateHover();scheduleDraw();}});
+ canvas.addEventListener('pointerleave',e=>{if(!drag&&e.pointerType!=='touch'){hover=-1;hoverDirty=true;scheduleCursorDraw();}});
 }
 
 function overviewHit(e){
@@ -495,7 +580,7 @@ function overviewCursor(mode,canMove,dragging=false){
  if(mode==='jump')return 'pointer';
  return dragging?'grabbing':'grab';
 }
-const overview=$('overview');
+
 overview.addEventListener('pointerdown',e=>{
  if(!data?.rows||e.button!==0||overviewDrag)return;
  const {mode,canMove,time,scale}=overviewHit(e);
@@ -531,6 +616,9 @@ for(const type of['pointerup','pointercancel','lostpointercapture']){
 overview.addEventListener('dblclick',reset);overview.addEventListener('keydown',keyNavigation);
 bindChart(combinedPlot);
 $('combineCharts').addEventListener('change',updateChartVisibility);
+$('cancelLoad').addEventListener('click',stopLoad);
+$('loading').addEventListener('keydown',e=>{if(e.key==='Escape')stopLoad();});
+window.addEventListener('pagehide',stopLoad);
 $('openBtn').addEventListener('click',()=>$('fileInput').click());
 $('fileInput').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
 $('helpBtn').addEventListener('click',()=>$('help').showModal());$('closeHelp').addEventListener('click',()=>$('help').close());
