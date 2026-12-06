@@ -173,7 +173,9 @@ test('App keyboard: duplicate records, reverse order, cursor choice and clear',a
  canvas.dispatch('keydown',{key:'End'});assert.equal(run('measurement.A'),4);
  assert.equal(run('window.HMIApp.inspect().measurement.delta'),172801000);
  canvas.dispatch('keydown',{key:'Delete'});assert.equal(run('measurement.A'),null);assert.equal(run('measurement.B'),null);
+ canvas.dispatch('keydown',{key:'End'});assert.equal(run('measurement.A'),4);
  canvas.dispatch('keydown',{key:'Escape'});assert.equal(get('measureMode').checked,false);
+ assert.equal(run('measurement.A'),null);
 });
 test('App form keeps both fractional bounds and the cursor delta in a subsecond view',async()=>{
  const {run,get}=await mounted();
@@ -188,6 +190,30 @@ test('App form keeps both fractional bounds and the cursor delta in a subsecond 
  }
  run('pan(.5)');
  assert.equal(run('view[1]-view[0]'),250);
+});
+
+test('App hover: a time gap shows the nearest actual sample on both plot modes',async()=>{
+ const {run,get}=await mounted();
+ get('measureMode').checked=true;
+ get('measureMode').dispatch('change');
+ for(const combined of [false,true]){
+  get('combineCharts').checked=combined;
+  get('combineCharts').dispatch('change');
+  const canvas=run(combined?'combinedPlot.canvas':'charts[0].canvas');
+  point(canvas,'move',1,250);
+  run('updateHover()');
+  assert.equal(run('hover'),3);
+  assert.equal(get('cursorTime').textContent,'Найближчий запис: 06.12.2026 23:59:59.375');
+  assert.equal(run('charts[0].readingValue.textContent'),'4');
+  point(canvas,'move',1,650);
+  run('updateHover()');
+  assert.equal(run('hover'),4);
+  assert.equal(get('cursorTime').textContent,'Найближчий запис: 09.12.2026 00:00:00.250');
+  point(canvas,'move',1,780);
+  run('updateHover()');
+  assert.equal(get('cursorTime').textContent,'09.12.2026 00:00:00.250');
+  assert.equal(run('measurement.A===null&&measurement.B===null'),true);
+ }
 });
 
 test('App keyboard: sample readings and A/B readings are available as text',async()=>{
@@ -219,20 +245,28 @@ test('App: displayed manual Y bounds survive reapplication at subdecimal scales'
  assert.equal(run('JSON.stringify(charts[0].yRange)'),'[0.00125,0.00175]');
  assert.equal(run('charts[0].errorKey'),null);
 });
-test('App: mode starts empty, hides readings and restores even offscreen cursors',async()=>{
+test('App: turning measurement off clears even offscreen cursors and starts a new pair',async()=>{
  const {run,get,ctx}=await mounted();
  get('measureMode').checked=true;get('measureMode').dispatch('change');
  assert.equal(run('measurement.A'),null);assert.equal(run('measurement.B'),null);
  assert.equal(get('measurementReadings').hidden,false);
  run("setMeasurement('A',0);setMeasurement('B',4);setView(data.times[0]+60000,data.times[0]+70000)");
- const before=run('JSON.stringify(measurement)');
+ assert.equal(get('deltaTime').textContent,'Δt = 2 дн. 00:00:01.125');
  get('measureMode').checked=false;get('measureMode').dispatch('change');
  assert.equal(get('measurementReadings').hidden,true);
+ assert.equal(run('measurement.A'),null);assert.equal(run('measurement.B'),null);
  ctx.paint={};run('drawMeasurement(paint)'); // no paint calls while disabled
  get('measureMode').checked=true;get('measureMode').dispatch('change');
- assert.equal(run('JSON.stringify(measurement)'),before);
  assert.equal(get('measurementReadings').hidden,false);
- assert.equal(get('deltaTime').textContent,'Δt = 2 дн. 00:00:01.125');
+ assert.equal(get('timeA').textContent,'—');assert.equal(get('timeB').textContent,'—');
+ assert.equal(get('deltaTime').textContent,'Δt = —');
+ assert.equal(run('measurement.active'),'A');
+ run('setView(data.times[0],data.times[3])');
+ const canvas=run('charts[0].canvas');
+ clickPlot(canvas,1,76);
+ assert.equal(run('measurement.A'),0);assert.equal(run('measurement.B'),null);
+ clickPlot(canvas,2,780);
+ assert.equal(run('measurement.B'),3);
  get('clearMeasurement').dispatch('click');
  assert.equal(run('measurement.A'),null);assert.equal(run('measurement.B'),null);
  assert.equal(get('measureMode').checked,true);

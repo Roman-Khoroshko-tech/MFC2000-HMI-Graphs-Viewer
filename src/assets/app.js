@@ -12,7 +12,7 @@ const panSliderMax=1000;
 let measurement={A:null,B:null,active:'A'};
 let lang='uk';
 try{const saved=localStorage.getItem('hmi-language');if(messages[saved])lang=saved;}catch{}
-let data=null,worker=null,view=[0,1],hover=-1,charts=[],drawPending=false,drag=null,overviewDrag=null,dragDepth=0,errorState=null,progressState=null;
+let data=null,worker=null,view=[0,1],hover=-1,hoverDistant=false,charts=[],drawPending=false,drag=null,overviewDrag=null,dragDepth=0,errorState=null,progressState=null;
 const limits=()=>archiveLimits(data);
 const nearest=time=>nearestIndex(time,data.times);
 
@@ -74,7 +74,7 @@ function setView(a,b){
  if(!data?.rows||!Number.isFinite(a)||!Number.isFinite(b)||b<=a)return;
  const [min,max]=limits(),full=max-min;
  const span=Math.max(1,Math.min(full,Math.round(b-a)));
- a=Math.max(min,Math.min(max-span,Math.round(a)));view=[a,a+span];hover=-1;
+ a=Math.max(min,Math.min(max-span,Math.round(a)));view=[a,a+span];hover=-1;hoverDistant=false;
  updateControls();updateHover();scheduleDraw();
 }
 function zoom(factor,anchor=.5){
@@ -317,6 +317,7 @@ function mountData(d){
  drag=overviewDrag=null;measurement={A:null,B:null,active:'A'};$('measureMode').checked=false;
  data=d;
  hover=-1;
+ hoverDistant=false;
  for(const id of ['signals','charts','readings','combinedLegend','combinedScaleControls'])$(id).replaceChildren();
  charts=d.series.map(createChart);
  $('workspace').dataset.empty=String(!d.rows);
@@ -522,19 +523,26 @@ function sampleValue(series,index){
  return Number.isFinite(value)?formatValue(value)+(series.unit?' '+series.unit:''):'—';
 }
 function updateHover(){
- $('cursorTime').textContent=!data?.rows?'—':hover>=0?formatTime(data.times[hover]):tr('cursorHint');
+ let status='—';
+ if(hover>=0){
+  const time=formatTime(data.times[hover]);
+  status=hoverDistant?tr('nearestSample',{time}):time;
+ }else if(data?.rows)status=tr('cursorHint');
+ $('cursorTime').textContent=status;
  for(const chart of charts)chart.readingValue.textContent=sampleValue(chart.series,hover);
 }
-function selectSample(index){
- if(index===hover)return;
+function selectSample(index,distant=false){
+ if(index===hover&&distant===hoverDistant)return;
  hover=index;
+ hoverDistant=distant;
  hoverDirty=true;
  scheduleCursorDraw();
 }
 function setHover(t){
  if(!data?.rows)return;
- const i=nearest(t),next=Math.abs(data.times[i]-t)>data.gapLimit&&data.times[i]!==t?-1:i;
- selectSample(next);
+ const index=nearest(t);
+ // Keep actual sample values available when the pointer crosses a long outage.
+ selectSample(index,Math.abs(data.times[index]-t)>data.gapLimit);
 }
 function setText(element,value){
  if(element.textContent!==value)element.textContent=value;
@@ -582,14 +590,18 @@ function drawMeasurement(ctx,x,top,ph,theme){
  }
 }
 function toggleMeasurement(){
- if(drag)drag.canvas.style.cursor='crosshair';
- drag=null;
  const enabled=$('measureMode').checked;
  for(const {canvas} of [combinedPlot,...charts]){
   canvas.setAttribute('aria-describedby',enabled?'measureInstructions':'sampleInstructions');
   canvas.tabIndex=data?.rows?0:-1;
  }
  for(const chart of charts)chart.cursorValues.hidden=!enabled;
+ if(!enabled){
+  clearMeasurement();
+  return;
+ }
+ if(drag)drag.canvas.style.cursor='crosshair';
+ drag=null;
  updateMeasurement();scheduleCursorDraw();
 }
 $('measureMode').addEventListener('change',toggleMeasurement);
