@@ -95,8 +95,8 @@ test('Time: HMI parser, display inputs and duplicates preserve milliseconds',asy
 // These checks do not replace a real browser/Canvas layout and pointer test.
 class Element{
  constructor(){this.children=[];this.events={};this.attributes={};this.dataset={};this.style={};this.value='';this.checked=false;this.width=800;this.height=300;this.clientWidth=800;}
- append(...items){this.children.push(...items);}
- before(){} after(){} replaceChildren(...items){this.children=items;}
+ append(...items){for(const item of items){if(item.parentElement)item.parentElement.children=item.parentElement.children.filter(child=>child!==item);item.parentElement=this;this.children.push(item);}}
+ before(){} after(){} replaceChildren(...items){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...items);}
  setAttribute(k,v){this.attributes[k]=String(v);}removeAttribute(k){delete this.attributes[k];}
  querySelectorAll(){return [];}querySelector(){return new Element();}
  addEventListener(type,fn){(this.events[type]??=[]).push(fn);}
@@ -246,4 +246,25 @@ test('App: combined Y slider pans visible signals proportionally without changin
  assert.equal(run('JSON.stringify(charts.map(c=>c.yRange))'),'[[80,100],[100,140]]');
  run('setManualY(charts[0],0,100);syncYPan(combinedPlot)');
  assert.equal(run('combinedPlot.yPan.disabled'),true);
+});
+test('App: per-signal Y bounds below combined plot share validation and state across modes',async()=>{
+ const {run,get}=await mounted();
+ run("fixture.series.push({...fixture.series[0],name:'Actual Variable [%](float)'});mountData(fixture)");
+ get('combineCharts').checked=true;get('combineCharts').dispatch('change');
+ assert.equal(run('charts.every(c=>c.scaleForm.parentElement===c.combinedControls)'),true);
+ run("charts[0].autoInput.checked=false;charts[0].autoInput.dispatch('change');charts[0].minInput.value='-10,5';charts[0].maxInput.value='200.5';charts[0].scaleForm.dispatch('submit')");
+ assert.equal(run('JSON.stringify(charts[0].manualRange)'),'[-10.5,200.5]');
+ assert.equal(run('charts[1].autoY'),true);
+ run("charts[0].maxInput.value='-10.5';charts[0].scaleForm.dispatch('submit')");
+ assert.equal(run('charts[0].errorKey'),'yInvalid');
+ assert.equal(run('JSON.stringify(charts[0].manualRange)'),'[-10.5,200.5]');
+ get('combineCharts').checked=false;get('combineCharts').dispatch('change');
+ assert.equal(run('charts.every(c=>c.scaleForm.parentElement===c.scaleHome)'),true);
+ assert.equal(run('JSON.stringify(charts[0].manualRange)'),'[-10.5,200.5]');
+ get('combineCharts').checked=true;get('combineCharts').dispatch('change');
+ run("lang='pl';applyLanguage();charts[1].series.visible=false;updateChartVisibility()");
+ assert.equal(run('charts[1].combinedScaleLabel.textContent'),'Zmienna rzeczywista · %');
+ assert.equal(run('charts[1].combinedControls.hidden'),true);
+ run("charts[0].autoInput.checked=true;charts[0].autoInput.dispatch('change')");
+ assert.equal(run('charts[0].autoY'),true);assert.equal(run('charts[0].errorKey'),null);
 });

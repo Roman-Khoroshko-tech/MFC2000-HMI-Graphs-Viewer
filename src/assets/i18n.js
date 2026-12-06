@@ -1,6 +1,7 @@
 'use strict';
 const messages = {
  uk: {
+  signalScales:"Межі Y сигналів",
   measureTime:"Вимірювання часу", clearCursors:"Скинути курсори", timeDifference:"Різниця часу", durationDays:"дн.", measureHelp:"У режимі вимірювання перший клік ставить A, другий — B. Перетягуйте лінію або літеру курсора. Для прокрутки часу використовуйте повзунок чи огляд. Клавіатура на графіку: A/B — вибір, ←/→ — сусідній запис, Home/End — перший/останній, Enter — встановлення, Delete — скидання, Esc — вихід із режиму.",
   noFile:'Файл не вибрано', emptyFileHint:'Відкрийте CSV з HMI',
   appSubtitle:'Перегляд архівів HMI · CSV · дата й час', fileControls:'Вибір файлу HMI',
@@ -17,6 +18,7 @@ const messages = {
   signalNames:{'Actual Variable':'Фактична змінна',Frequency:'Частота','Motor Curr':'Струм двигуна','Motor Volt':'Напруга двигуна','Cells Temp':'Температура комірок','Trafo Temp':'Температура трансформатора','Grid Voltage':'Напруга мережі','Curr. line':'Струм лінії'}
  },
  pl: {
+  signalScales:"Granice Y sygnałów",
   measureTime:"Pomiar czasu", clearCursors:"Wyczyść kursory", timeDifference:"Różnica czasu", durationDays:"d", measureHelp:"W trybie pomiaru pierwsze kliknięcie ustawia A, a drugie B. Przeciągaj linię lub literę kursora. Przesuwaj zakres czasu suwakiem lub w podglądzie. Klawiatura na wykresie: A/B — wybór, ←/→ — sąsiednia próbka, Home/End — pierwsza/ostatnia, Enter — ustawienie, Delete — czyszczenie, Esc — wyjście z trybu.",
   noFile:'Nie wybrano pliku', emptyFileHint:'Otwórz plik CSV z HMI',
   appSubtitle:'Przeglądanie archiwów HMI · CSV · data i godzina', fileControls:'Wybór pliku HMI',
@@ -33,6 +35,7 @@ const messages = {
   signalNames:{'Actual Variable':'Zmienna rzeczywista',Frequency:'Częstotliwość','Motor Curr':'Prąd silnika','Motor Volt':'Napięcie silnika','Cells Temp':'Temperatura ogniw','Trafo Temp':'Temperatura transformatora','Grid Voltage':'Napięcie sieci','Curr. line':'Prąd linii'}
  },
  en: {
+  signalScales:"Signal Y limits",
   measureTime:"Measure time", clearCursors:"Clear cursors", timeDifference:"Time difference", durationDays:"d", measureHelp:"In measurement mode, the first click places A and the second places B. Drag either cursor by its line or letter. Pan with the time slider or overview. On the chart: A/B selects a cursor, ←/→ steps by one record, Home/End goes to the first/last record, Enter places the cursor, Delete clears both, and Esc exits measurement mode.",
   noFile:'No file selected', emptyFileHint:'Open an HMI CSV file',
   appSubtitle:'HMI recording viewer · CSV · date and time', fileControls:'HMI file selection',

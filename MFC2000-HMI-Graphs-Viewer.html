@@ -354,6 +354,12 @@ body.et-page{font:14px/1.5 Inter,"Segoe UI",Arial,sans-serif}
 
 .side-help [data-i18n="sideHelp"]{white-space:pre-line}
 
+.combined-scale-settings{padding:14px;border-top:1px solid var(--et-border)}
+.combined-scale-settings h2{font-size:.85rem;margin:0 0 .7rem}
+.combined-scale-row{border-top:1px solid var(--et-border);padding:.65rem 0}
+.combined-scale-row h3{font-size:.8rem;margin:0 0 .4rem;overflow-wrap:anywhere}
+.combined-scale-row .y-controls,.combined-scale-row .y-error{padding:0}
+
 </style>
 </head>
 <body class="et-page">
@@ -430,6 +436,10 @@ Shift + коліщатко — масштаб Y.
             <ul id="combinedLegend" class="combined-legend"></ul>
           </div>
           <canvas id="combinedCanvas" class="chart-canvas combined-canvas" tabindex="0" role="img" data-i18n-aria="combinedChart"></canvas>
+          <section class="combined-scale-settings" aria-labelledby="combinedScaleTitle">
+            <h2 id="combinedScaleTitle" data-i18n="signalScales">Межі Y сигналів</h2>
+            <div id="combinedScaleControls"></div>
+          </section>
         </article>
         <div id="charts"></div><div id="noSignals" class="et-panel charts-empty et-muted" data-i18n="noSignals" hidden>Виберіть сигнали, щоб показати графіки.</div>
       </section>
@@ -444,6 +454,7 @@ Shift + коліщатко — масштаб Y.
 'use strict';
 const messages = {
  uk: {
+  signalScales:"Межі Y сигналів",
   measureTime:"Вимірювання часу", clearCursors:"Скинути курсори", timeDifference:"Різниця часу", durationDays:"дн.", measureHelp:"У режимі вимірювання перший клік ставить A, другий — B. Перетягуйте лінію або літеру курсора. Для прокрутки часу використовуйте повзунок чи огляд. Клавіатура на графіку: A/B — вибір, ←/→ — сусідній запис, Home/End — перший/останній, Enter — встановлення, Delete — скидання, Esc — вихід із режиму.",
   noFile:'Файл не вибрано', emptyFileHint:'Відкрийте CSV з HMI',
   appSubtitle:'Перегляд архівів HMI · CSV · дата й час', fileControls:'Вибір файлу HMI',
@@ -460,6 +471,7 @@ const messages = {
   signalNames:{'Actual Variable':'Фактична змінна',Frequency:'Частота','Motor Curr':'Струм двигуна','Motor Volt':'Напруга двигуна','Cells Temp':'Температура комірок','Trafo Temp':'Температура трансформатора','Grid Voltage':'Напруга мережі','Curr. line':'Струм лінії'}
  },
  pl: {
+  signalScales:"Granice Y sygnałów",
   measureTime:"Pomiar czasu", clearCursors:"Wyczyść kursory", timeDifference:"Różnica czasu", durationDays:"d", measureHelp:"W trybie pomiaru pierwsze kliknięcie ustawia A, a drugie B. Przeciągaj linię lub literę kursora. Przesuwaj zakres czasu suwakiem lub w podglądzie. Klawiatura na wykresie: A/B — wybór, ←/→ — sąsiednia próbka, Home/End — pierwsza/ostatnia, Enter — ustawienie, Delete — czyszczenie, Esc — wyjście z trybu.",
   noFile:'Nie wybrano pliku', emptyFileHint:'Otwórz plik CSV z HMI',
   appSubtitle:'Przeglądanie archiwów HMI · CSV · data i godzina', fileControls:'Wybór pliku HMI',
@@ -476,6 +488,7 @@ const messages = {
   signalNames:{'Actual Variable':'Zmienna rzeczywista',Frequency:'Częstotliwość','Motor Curr':'Prąd silnika','Motor Volt':'Napięcie silnika','Cells Temp':'Temperatura ogniw','Trafo Temp':'Temperatura transformatora','Grid Voltage':'Napięcie sieci','Curr. line':'Prąd linii'}
  },
  en: {
+  signalScales:"Signal Y limits",
   measureTime:"Measure time", clearCursors:"Clear cursors", timeDifference:"Time difference", durationDays:"d", measureHelp:"In measurement mode, the first click places A and the second places B. Drag either cursor by its line or letter. Pan with the time slider or overview. On the chart: A/B selects a cursor, ←/→ steps by one record, Home/End goes to the first/last record, Enter places the cursor, Delete clears both, and Esc exits measurement mode.",
   noFile:'No file selected', emptyFileHint:'Open an HMI CSV file',
   appSubtitle:'HMI recording viewer · CSV · date and time', fileControls:'HMI file selection',
@@ -793,7 +806,7 @@ function createScaleControls(c){
 }
 function translateChart(c){
  Object.assign(c.series,titleInfo(c.series.name));const s=c.series,display=s.label+(s.unit?' · '+s.unit:'');
- c.title.textContent=c.signalLabel.textContent=c.legendLabel.textContent=display;c.readingLabel.textContent=s.label;
+ c.title.textContent=c.signalLabel.textContent=c.legendLabel.textContent=c.combinedScaleLabel.textContent=display;c.readingLabel.textContent=s.label;
  c.canvas.setAttribute('aria-label',tr('graphAria',{signal:s.label}));
  c.autoText.textContent=tr('autoY');c.autoInput.setAttribute('aria-label',tr('autoYAria',{signal:s.label}));
  c.minText.textContent=tr('min');c.maxText.textContent=tr('max');c.applyButton.textContent=tr('apply');
@@ -806,7 +819,10 @@ function updateChartVisibility(){
  $('charts').hidden=combined;
  $('combinedChart').hidden=!combined||!hasSignals;
  $('noSignals').hidden=hasSignals;
- for(const c of charts)c.card.hidden=c.legend.hidden=c.reading.hidden=!c.series.visible;
+ for(const c of charts){
+  c.card.hidden=c.legend.hidden=c.reading.hidden=c.combinedControls.hidden=!c.series.visible;
+  (combined?c.combinedControls:c.scaleHome).append(c.scaleForm,c.scaleError);
+ }
 
  scheduleDraw();
 }
@@ -814,6 +830,7 @@ function mountData(d){
  combinedPlot.yPanState=null;
  drag=null;measurement={A:null,B:null,active:'A'};$('measureMode').checked=false;
  data=d;charts=[];hover=-1;$('signals').replaceChildren();$('charts').replaceChildren();$('readings').replaceChildren();$('combinedLegend').replaceChildren();$('fileName').textContent=d.fileName;
+ $('combinedScaleControls').replaceChildren();
  d.series.forEach((s,i)=>{
   Object.assign(s,titleInfo(s.name),{visible:true,colorIndex:i});
   const label=element('label','signal'),check=element('input');check.type='checkbox';check.checked=true;check.dataset.signal=i;
@@ -824,7 +841,11 @@ function mountData(d){
   const legend=element('li'),legendDot=element('i','signal-color'),legendLabel=element('span'),legendRange=element('span','et-muted');
   legend.append(legendDot,legendLabel,legendRange);$('combinedLegend').append(legend);
   const c={index:i,series:s,card,canvas,title,reading,readingLabel,readingValue,signalLabel,dot,color,legend,legendDot,legendLabel,legendRange,autoY:true,manualRange:null,yRange:[0,1],geometry:null};
-  card.append(head,...createScaleControls(c),canvas);$('charts').append(card);charts.push(c);translateChart(c);bindChart(c);
+  const scaleHome=element('div'),combinedControls=element('div','combined-scale-row'),combinedScaleLabel=element('h3');
+  combinedControls.append(combinedScaleLabel);$('combinedScaleControls').append(combinedControls);
+  Object.assign(c,{scaleHome,combinedControls,combinedScaleLabel});
+  scaleHome.append(...createScaleControls(c));
+  card.append(head,scaleHome,canvas);$('charts').append(card);charts.push(c);translateChart(c);bindChart(c);
   check.addEventListener('change',()=>{s.visible=check.checked;updateChartVisibility();});
  });
  $('workspace').dataset.empty=String(!d.rows);updateChartVisibility();applyLanguage();toggleMeasurement();if(d.rows)reset();

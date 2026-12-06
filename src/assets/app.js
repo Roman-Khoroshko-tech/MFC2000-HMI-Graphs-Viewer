@@ -177,7 +177,7 @@ function createScaleControls(c){
 }
 function translateChart(c){
  Object.assign(c.series,titleInfo(c.series.name));const s=c.series,display=s.label+(s.unit?' · '+s.unit:'');
- c.title.textContent=c.signalLabel.textContent=c.legendLabel.textContent=display;c.readingLabel.textContent=s.label;
+ c.title.textContent=c.signalLabel.textContent=c.legendLabel.textContent=c.combinedScaleLabel.textContent=display;c.readingLabel.textContent=s.label;
  c.canvas.setAttribute('aria-label',tr('graphAria',{signal:s.label}));
  c.autoText.textContent=tr('autoY');c.autoInput.setAttribute('aria-label',tr('autoYAria',{signal:s.label}));
  c.minText.textContent=tr('min');c.maxText.textContent=tr('max');c.applyButton.textContent=tr('apply');
@@ -190,7 +190,10 @@ function updateChartVisibility(){
  $('charts').hidden=combined;
  $('combinedChart').hidden=!combined||!hasSignals;
  $('noSignals').hidden=hasSignals;
- for(const c of charts)c.card.hidden=c.legend.hidden=c.reading.hidden=!c.series.visible;
+ for(const c of charts){
+  c.card.hidden=c.legend.hidden=c.reading.hidden=c.combinedControls.hidden=!c.series.visible;
+  (combined?c.combinedControls:c.scaleHome).append(c.scaleForm,c.scaleError);
+ }
 
  scheduleDraw();
 }
@@ -198,6 +201,7 @@ function mountData(d){
  combinedPlot.yPanState=null;
  drag=null;measurement={A:null,B:null,active:'A'};$('measureMode').checked=false;
  data=d;charts=[];hover=-1;$('signals').replaceChildren();$('charts').replaceChildren();$('readings').replaceChildren();$('combinedLegend').replaceChildren();$('fileName').textContent=d.fileName;
+ $('combinedScaleControls').replaceChildren();
  d.series.forEach((s,i)=>{
   Object.assign(s,titleInfo(s.name),{visible:true,colorIndex:i});
   const label=element('label','signal'),check=element('input');check.type='checkbox';check.checked=true;check.dataset.signal=i;
@@ -208,7 +212,11 @@ function mountData(d){
   const legend=element('li'),legendDot=element('i','signal-color'),legendLabel=element('span'),legendRange=element('span','et-muted');
   legend.append(legendDot,legendLabel,legendRange);$('combinedLegend').append(legend);
   const c={index:i,series:s,card,canvas,title,reading,readingLabel,readingValue,signalLabel,dot,color,legend,legendDot,legendLabel,legendRange,autoY:true,manualRange:null,yRange:[0,1],geometry:null};
-  card.append(head,...createScaleControls(c),canvas);$('charts').append(card);charts.push(c);translateChart(c);bindChart(c);
+  const scaleHome=element('div'),combinedControls=element('div','combined-scale-row'),combinedScaleLabel=element('h3');
+  combinedControls.append(combinedScaleLabel);$('combinedScaleControls').append(combinedControls);
+  Object.assign(c,{scaleHome,combinedControls,combinedScaleLabel});
+  scaleHome.append(...createScaleControls(c));
+  card.append(head,scaleHome,canvas);$('charts').append(card);charts.push(c);translateChart(c);bindChart(c);
   check.addEventListener('change',()=>{s.visible=check.checked;updateChartVisibility();});
  });
  $('workspace').dataset.empty=String(!d.rows);updateChartVisibility();applyLanguage();toggleMeasurement();if(d.rows)reset();

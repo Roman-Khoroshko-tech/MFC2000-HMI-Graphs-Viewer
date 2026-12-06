@@ -82,3 +82,9 @@ body.et-page{font:14px/1.5 Inter,"Segoe UI",Arial,sans-serif}
 #deltaTime{display:block;font-weight:700}
 
 .side-help [data-i18n="sideHelp"]{white-space:pre-line}
+
+.combined-scale-settings{padding:14px;border-top:1px solid var(--et-border)}
+.combined-scale-settings h2{font-size:.85rem;margin:0 0 .7rem}
+.combined-scale-row{border-top:1px solid var(--et-border);padding:.65rem 0}
+.combined-scale-row h3{font-size:.8rem;margin:0 0 .4rem;overflow-wrap:anywhere}
+.combined-scale-row .y-controls,.combined-scale-row .y-error{padding:0}
