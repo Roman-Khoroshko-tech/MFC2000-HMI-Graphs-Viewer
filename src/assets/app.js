@@ -320,7 +320,6 @@ function mountData(d){
  for(const id of ['signals','charts','readings','combinedLegend','combinedScaleControls'])$(id).replaceChildren();
  charts=d.series.map(createChart);
  $('workspace').dataset.empty=String(!d.rows);
- $('readingsLink').hidden=!d.rows;
  updateChartVisibility();applyLanguage();toggleMeasurement();if(d.rows)reset();
 }
 function mountEmptyWorkspace(){

@@ -42,7 +42,7 @@
           <summary data-i18n="signals">Сигнали</summary>
           <div class="et-panel signal-options">
             <button id="allBtn" class="text-button" data-i18n="showAll">Показати всі</button>
-            <div id="signals" class="signals"></div>
+            <div id="signals" class="signals" tabindex="-1"></div>
           </div>
         </details>
         <section id="sampleReadings" class="sidebar-section side-readings" aria-labelledby="cursorValuesTitle" tabindex="-1">
@@ -83,7 +83,6 @@ Shift + коліщатко — масштаб Y.
           <label class="et-check"><input id="measureMode" type="checkbox" disabled aria-controls="measurementReadings" aria-describedby="measureInstructions"><span data-i18n="measureTime">Вимірювання часу</span></label>
           <label class="et-check"><input id="combineCharts" type="checkbox" aria-controls="charts combinedChart"><span data-i18n="combinedChart">Спільний графік</span></label>
           <button id="clearMeasurement" class="et-button small" type="button" data-i18n="clearCursors" hidden>Скинути курсори</button>
-          <a id="readingsLink" class="et-button small" href="#sampleReadings" data-i18n="showReadings" hidden>До показів</a>
         </div>
         <p id="sampleInstructions" class="sr-only" data-i18n="sampleKeys"></p>
         <p id="measureInstructions" class="et-small et-muted" data-i18n="measureHelp" hidden></p>

@@ -2,7 +2,6 @@
 const messages = {
  uk: {
   loadingTitle:"Відкриття CSV",
-  showReadings:"До показів",
   activeCursor:"Активний курсор: {cursor}",
   sampleKeys:"На графіку без вимірювання Enter або пробіл вибирає запис, ↑ / ↓ переходять між видимими записами. R переводить фокус до показів.",
   helpNewFile:"Новий CSV відкривається на весь період з усіма сигналами й автомасштабом Y. Він очищує A/B та вимикає вимірювання. Esc під час відкриття скасовує спробу й повертає до попереднього архіву.",
@@ -10,7 +9,7 @@ const messages = {
   measureTime:"Вимірювання часу", clearCursors:"Скинути курсори", timeDifference:"Різниця часу", durationDays:"дн.", measureHelp:"У режимі вимірювання перший клік ставить A, другий — B. Перетягуйте лінію або літеру курсора. Для прокрутки часу використовуйте повзунок чи огляд. Клавіатура на графіку: A/B — вибір, ←/→ — сусідній запис, Home/End — перший/останній, Enter / пробіл — встановлення, Delete — скидання, Esc — вихід із режиму. R — перейти до показів.",
   noFile:'Файл не вибрано', emptyFileHint:'Відкрийте CSV з HMI',
   appSubtitle:'Перегляд архівів HMI · CSV · дата й час', fileControls:'Вибір файлу HMI',
-  graphs:'Графіки', appTitle:'HMI · Графіки', skip:'До основного вмісту', portal:'Головний портал Engineering Tools', navigation:'Керування програмою', language:'Мова', theme:'Перемкнути світлу / темну тему', help:'Керування', open:'Відкрити CSV', local:'Локально · без інтернету',
+  graphs:'Графіки', appTitle:'HMI · Графіки', skip:'До основного вмісту', portal:'Інші інструменти автора', navigation:'Керування програмою', language:'Мова', theme:'Перемкнути світлу / темну тему', help:'Керування', open:'Відкрити CSV', local:'Локально · без інтернету',
   welcomeTitle:'Відкрийте файл з HMI', welcomeDescription:'Перетягніть CSV сюди або виберіть на комп’ютері. Графіки з датою й часом з’являться автоматично.', choose:'Вибрати файл', fileHint:'CSV з колонкою Timestamp та числовими сигналами', featureTime:'↔ Спільна шкала часу', featureScale:'⊕ Авто / ручний масштаб', featureValues:'⌖ Значення в точці',
   file:'Відкритий файл', signals:'Сигнали', showAll:'Показати всі', cursorValues:'Значення під курсором', cursorHint:"Наведіть курсор, торкніться графіка або натисніть Enter на графіку.", sideHelp:"Ctrl + коліщатко — масштаб часу\nShift + коліщатко — масштаб Y.\nПовзунок під графіком — прокрутка часу.\nПодвійний клік без вимірювання — весь період.", sideYHelp:'Зніміть «Автомасштаб Y», щоб зафіксувати вертикальну шкалу та задати власні межі.', signalGraphs:'Графіки сигналів', fileMeta:'{rows} записів · {signals} сигналів',
   timeRange:'Часовий діапазон', oneHour:'1 год', sixHours:'6 год', oneDay:'1 доба', previous:'Попередній період', next:'Наступний період', zoomIn:'Наблизити час', zoomOut:'Віддалити час', fullRange:'Весь період', overviewAria:'Огляд запису. Перетягніть середину виділення, щоб перемістити весь діапазон, або потягніть за край, щоб змінити його межу.', from:'Від', to:'До', rangeStart:'Початок діапазону', rangeEnd:'Кінець діапазону', show:'Показати', sharedTime:'Спільний час для всіх графіків', noSignals:'Виберіть сигнали, щоб показати графіки.', footer:'Дата й час — як у файлі HMI. Дані залишаються на вашому пристрої.',
@@ -25,7 +24,6 @@ const messages = {
  },
  pl: {
   loadingTitle:"Otwieranie CSV",
-  showReadings:"Do odczytów",
   activeCursor:"Aktywny kursor: {cursor}",
   sampleKeys:"Na wykresie przy wyłączonym pomiarze Enter lub spacja wybiera próbkę, a ↑ / ↓ zmienia widoczną próbkę. R przenosi fokus do odczytów.",
   helpNewFile:"Nowy CSV otwiera się z pełnym zakresem czasu, wszystkimi sygnałami i autoskalą Y. Czyści A/B i wyłącza pomiar. Esc podczas otwierania anuluje próbę i przywraca poprzednie archiwum.",
@@ -33,7 +31,7 @@ const messages = {
   measureTime:"Pomiar czasu", clearCursors:"Wyczyść kursory", timeDifference:"Różnica czasu", durationDays:"d", measureHelp:"W trybie pomiaru pierwsze kliknięcie ustawia A, a drugie B. Przeciągaj linię lub literę kursora. Przesuwaj zakres czasu suwakiem lub w podglądzie. Klawiatura na wykresie: A/B — wybór, ←/→ — sąsiednia próbka, Home/End — pierwsza/ostatnia, Enter / spacja — ustawienie, Delete — czyszczenie, Esc — wyjście z trybu. R — przejście do odczytów.",
   noFile:'Nie wybrano pliku', emptyFileHint:'Otwórz plik CSV z HMI',
   appSubtitle:'Przeglądanie archiwów HMI · CSV · data i godzina', fileControls:'Wybór pliku HMI',
-  graphs:'Wykresy', appTitle:'HMI · Wykresy', skip:'Przejdź do treści', portal:'Portal główny Engineering Tools', navigation:'Sterowanie programem', language:'Język', theme:'Przełącz jasny / ciemny motyw', help:'Obsługa', open:'Otwórz CSV', local:'Lokalnie · bez internetu',
+  graphs:'Wykresy', appTitle:'HMI · Wykresy', skip:'Przejdź do treści', portal:'Inne narzędzia autora', navigation:'Sterowanie programem', language:'Język', theme:'Przełącz jasny / ciemny motyw', help:'Obsługa', open:'Otwórz CSV', local:'Lokalnie · bez internetu',
   welcomeTitle:'Otwórz plik z HMI', welcomeDescription:'Przeciągnij tutaj plik CSV lub wybierz go z urządzenia. Wykresy z datą i godziną pojawią się automatycznie.', choose:'Wybierz plik', fileHint:'CSV z kolumną Timestamp i sygnałami liczbowymi', featureTime:'↔ Wspólna oś czasu', featureScale:'⊕ Skala auto / ręczna', featureValues:'⌖ Wartości w punkcie',
   file:'Otwarty plik', signals:'Sygnały', showAll:'Pokaż wszystkie', cursorValues:'Wartości pod kursorem', cursorHint:"Najedź na wykres, dotknij go lub naciśnij Enter na wykresie.", sideHelp:"Ctrl + kółko myszy — skala czasu\nShift + kółko myszy — skala Y.\nSuwak pod wykresem — przesuwanie w czasie.\nDwukrotne kliknięcie bez pomiaru — cały okres.", sideYHelp:'Odznacz „Autoskala Y”, aby zablokować skalę pionową i ustawić własne granice.', signalGraphs:'Wykresy sygnałów', fileMeta:'Liczba próbek: {rows} · sygnałów: {signals}',
   timeRange:'Zakres czasu', oneHour:'1 godz.', sixHours:'6 godz.', oneDay:'1 doba', previous:'Poprzedni okres', next:'Następny okres', zoomIn:'Przybliż oś czasu', zoomOut:'Oddal oś czasu', fullRange:'Cały okres', overviewAria:'Podgląd całego zapisu. Przeciągnij środek zaznaczenia, aby przesunąć cały zakres, lub przeciągnij krawędź, aby zmienić jego granicę.', from:'Od', to:'Do', rangeStart:'Początek zakresu', rangeEnd:'Koniec zakresu', show:'Pokaż', sharedTime:'Wspólny czas dla wszystkich wykresów', noSignals:'Wybierz sygnały, aby wyświetlić wykresy.', footer:'Data i godzina jak w pliku HMI. Dane pozostają na Twoim urządzeniu.',
@@ -48,7 +46,6 @@ const messages = {
  },
  en: {
   loadingTitle:"Opening CSV",
-  showReadings:"Go to readings",
   activeCursor:"Active cursor: {cursor}",
   sampleKeys:"On the chart with measurement off, Enter or Space selects a sample and ↑ / ↓ steps through visible samples. R moves focus to the readings.",
   helpNewFile:"A new CSV opens at the full time range with all signals and automatic Y scaling. It clears A/B and turns measurement off. Esc during loading cancels the attempt and returns to the previous archive.",
@@ -56,7 +53,7 @@ const messages = {
   measureTime:"Measure time", clearCursors:"Clear cursors", timeDifference:"Time difference", durationDays:"d", measureHelp:"In measurement mode, the first click places A and the second places B. Drag either cursor by its line or letter. Pan with the time slider or overview. On the chart: A/B selects a cursor, ←/→ steps by one record, Home/End goes to the first/last record, Enter or Space places the cursor, Delete clears both, and Esc exits measurement mode. R moves focus to the readings.",
   noFile:'No file selected', emptyFileHint:'Open an HMI CSV file',
   appSubtitle:'HMI recording viewer · CSV · date and time', fileControls:'HMI file selection',
-  graphs:'Graphs', appTitle:'HMI · Graphs', skip:'Skip to content', portal:'Engineering Tools home portal', navigation:'Application controls', language:'Language', theme:'Switch light / dark theme', help:'Controls', open:'Open CSV', local:'Local · works offline',
+  graphs:'Graphs', appTitle:'HMI · Graphs', skip:'Skip to content', portal:'Other tools by the author', navigation:'Application controls', language:'Language', theme:'Switch light / dark theme', help:'Controls', open:'Open CSV', local:'Local · works offline',
   welcomeTitle:'Open an HMI file', welcomeDescription:'Drop a CSV here or choose it from your device. Graphs with dates and times will appear automatically.', choose:'Choose file', fileHint:'CSV with a Timestamp column and numeric signals', featureTime:'↔ Shared time axis', featureScale:'⊕ Auto / manual scale', featureValues:'⌖ Values at cursor',
   file:'Open file', signals:'Signals', showAll:'Show all', cursorValues:'Values at cursor', cursorHint:"Hover over the chart, tap it, or press Enter on it.", sideHelp:"Ctrl + scroll wheel — time zoom\nShift + scroll wheel — Y zoom.\nSlider below the graph — pan through time.\nDouble click with measurement off — full period.", sideYHelp:'Uncheck “Auto scale Y” to lock the vertical scale and enter your own limits.', signalGraphs:'Signal graphs', fileMeta:'{rows} samples · {signals} signals',
   timeRange:'Time range', oneHour:'1 hour', sixHours:'6 hours', oneDay:'1 day', previous:'Previous period', next:'Next period', zoomIn:'Zoom in on time', zoomOut:'Zoom out on time', fullRange:'Full period', overviewAria:'Recording overview. Drag the middle of the selection to move the whole time range, or drag an edge to change its boundary.', from:'From', to:'To', rangeStart:'Range start', rangeEnd:'Range end', show:'Show', sharedTime:'Shared time range for all graphs', noSignals:'Select signals to display their graphs.', footer:'Date and time match the HMI file. Your data stays on your device.',
