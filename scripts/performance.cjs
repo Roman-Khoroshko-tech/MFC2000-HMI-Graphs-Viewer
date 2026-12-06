@@ -158,7 +158,8 @@ function installProbe(){
    const result={
     read:parse-read,parse:(sort??prepare)-parse,sort:sort===undefined?null:prepare-sort,prepare:done-prepare,
     mount:trace.mount,firstPaint:frames[0],open:performance.now()-trace.start,buffers:buffers(),
-    points:collect(data.series[0],0,data.rows-1,1000).length,span:view[1]-view[0],gaps:data.gaps,duplicates:data.duplicates,missing:data.missing
+    points:collect(data.series[0],0,data.rows-1,1000,...(collect.length===4?[]:[data.times])).length,
+    span:view[1]-view[0],gaps:data.gaps,duplicates:data.duplicates,missing:data.missing
    };
    trace=null;
    return result;

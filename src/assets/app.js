@@ -2,27 +2,59 @@
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
 const palette={light:['#157568','#b35b1c','#346faf','#ab497b','#7c59ae','#257d92','#7c6b17'],dark:['#62c9b3','#f4ad71','#91baff','#e792bc','#bda0ec','#80cbdc','#d3c16d']};
+const signalPatterns=[[],[8,4],[2,3],[9,3,2,3]];
 const locales={uk:'uk-UA',pl:'pl-PL',en:'en-GB'};
 const combinedPlot={canvas:$('combinedCanvas'),geometry:null};
 const overview=$('overview'),overviewSelection=$('overviewSelection');
 let overviewBase=null,baseDirty=false,theme;
 const panSliderMax=1000;
+/** @type {{A: number|null, B: number|null, active: 'A'|'B'}} Cursor positions are record indices, including duplicate timestamps. */
 let measurement={A:null,B:null,active:'A'};
 let lang='uk';
 try{const saved=localStorage.getItem('hmi-language');if(messages[saved])lang=saved;}catch{}
 let data=null,worker=null,view=[0,1],hover=-1,charts=[],drawPending=false,drag=null,overviewDrag=null,dragDepth=0,errorState=null,progressState=null;
+const limits=()=>archiveLimits(data);
+const nearest=time=>nearestIndex(time,data.times);
 
 function tr(key,args={}){const text=messages[lang][key]??messages.uk[key]??key;return String(text).replace(/\{(\w+)\}/g,(_,k)=>args[k]??'');}
 function num(v){return v.toLocaleString(locales[lang]);}
 function formatValue(v){return Number.isFinite(v)?v.toLocaleString(locales[lang],{maximumFractionDigits:3}):'—';}
 function compact(v){if(!Number.isFinite(v))return '—';if(Math.abs(v)>=1e7||Math.abs(v)>0&&Math.abs(v)<.0001)return v.toExponential(1);return v.toLocaleString(locales[lang],{maximumFractionDigits:Math.abs(v)<1?5:3});}
 // The HMI date has no timezone. UTC accessors preserve its wall-clock time.
-function formatTime(t,withSeconds=true){const d=new Date(t);return pad(d.getUTCDate())+'.'+pad(d.getUTCMonth()+1)+'.'+d.getUTCFullYear()+' '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+(withSeconds?':'+pad(d.getUTCSeconds())+(d.getUTCMilliseconds()||data?.hasMilliseconds?'.'+String(d.getUTCMilliseconds()).padStart(3,'0'):''):'');}
-function element(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
-function titleInfo(name){const clean=name.replace(/\((float|double|int|integer)\)/gi,'').trim(),unit=(clean.match(/\[([^\]]+)\]/)||[])[1]||'',base=clean.replace(/\s*\[[^\]]+\]/g,'').trim();return {label:messages[lang].signalNames[base]||base,unit};}
+function formatTime(time){
+ const date=new Date(time);
+ const day=pad(date.getUTCDate())+'.'+pad(date.getUTCMonth()+1)+'.'+date.getUTCFullYear();
+ const clock=[date.getUTCHours(),date.getUTCMinutes(),date.getUTCSeconds()].map(pad).join(':');
+ const milliseconds=date.getUTCMilliseconds();
+ const fraction=milliseconds||data?.hasMilliseconds?'.'+String(milliseconds).padStart(3,'0'):'';
+ return day+' '+clock+fraction;
+}
+function element(tag,className,text){
+ const node=document.createElement(tag);
+ if(className)node.className=className;
+ if(text!==undefined)node.textContent=text;
+ return node;
+}
+function titleInfo(name){
+ const clean=name.replace(/\((float|double|int|integer)\)/gi,'').trim();
+ const unit=clean.match(/\[([^\]]+)\]/)?.[1]||'';
+ const base=clean.replace(/\s*\[[^\]]+\]/g,'').trim();
+ return {label:messages[lang].signalNames[base]||base,unit};
+}
 function showError(key=null,args={}){errorState=key?{key,args}:null;$('error').textContent=key?tr(key,args):'';$('error').hidden=!key;}
 function renderProgress(){if(progressState){const args={...progressState.args};if(typeof args.count==='number')args.count=num(args.count);$('loadingText').textContent=tr(progressState.key,args);}}
-function renderWarnings(){if(!data)return;const result=[];if(data.skipped)result.push(tr('warnSkipped',{count:num(data.skipped)}));if(data.missing)result.push(tr('warnMissing',{count:num(data.missing)}));if(data.sorted)result.push(tr('warnSort'));if(data.duplicates)result.push(tr('warnDuplicates',{count:num(data.duplicates)}));if(data.ignored.length)result.push(tr('warnIgnored',{names:data.ignored.join(', ')}));$('warnings').textContent=result.join(' ');$('warnings').hidden=!result.length;}
+function renderWarnings(){
+ if(!data)return;
+ const warnings=[];
+ if(data.skipped)warnings.push(tr('warnSkipped',{count:num(data.skipped)}));
+ if(data.missing)warnings.push(tr('warnMissing',{count:num(data.missing)}));
+ if(data.gaps)warnings.push(tr('warnGaps',{count:num(data.gaps)}));
+ if(data.sorted)warnings.push(tr('warnSort'));
+ if(data.duplicates)warnings.push(tr('warnDuplicates',{count:num(data.duplicates)}));
+ if(data.ignored.length)warnings.push(tr('warnIgnored',{names:data.ignored.join(', ')}));
+ $('warnings').textContent=warnings.join(' ');
+ $('warnings').hidden=!warnings.length;
+}
 
 function applyLanguage(){
  document.documentElement.lang=lang;document.title='MFC2000 HMI Graphs Viewer';$('languageBtn').textContent=lang.toUpperCase();
@@ -43,7 +75,7 @@ function setView(a,b){
  const [min,max]=limits(),full=max-min;
  const span=Math.max(1,Math.min(full,Math.round(b-a)));
  a=Math.max(min,Math.min(max-span,Math.round(a)));view=[a,a+span];hover=-1;
- updateControls();updateMeasurement();updateHover();scheduleDraw();
+ updateControls();updateHover();scheduleDraw();
 }
 function zoom(factor,anchor=.5){
  if(!data?.rows)return;
@@ -66,6 +98,7 @@ function syncTimePan(min=0,max=0){
  }
 }
 function updateControls(){
+ clearRangeError();
  const empty=!data?.rows;
  for(const control of document.querySelectorAll('.toolbar button,#rangeForm input,#rangeForm button'))control.disabled=empty;
  $('overview').setAttribute('aria-disabled',String(empty));$('overview').tabIndex=empty?-1:0;
@@ -77,14 +110,16 @@ function updateControls(){
  for(const b of document.querySelectorAll('.preset'))b.setAttribute('aria-pressed',String(Math.abs((view[1]-view[0])-Number(b.dataset.span))<1000));
 }
 
-function scaleInputValue(v){return (Math.abs(v)<.05?0:v).toFixed(1);}
 function setScaleError(c,key=null){c.errorKey=key;c.scaleError.textContent=key?tr(key):'';c.scaleError.hidden=!key;c.minInput.setAttribute('aria-invalid',String(!!key));c.maxInput.setAttribute('aria-invalid',String(!!key));}
 function syncScaleControls(c,updateInputs=false){
  c.autoInput.checked=c.autoY;
  const empty=!data?.rows;c.autoInput.disabled=c.plusButton.disabled=c.minusButton.disabled=empty;
  c.minInput.disabled=c.maxInput.disabled=c.applyButton.disabled=empty||c.autoY;
  c.mode.textContent=tr(c.autoY?'autoMode':'manualMode');
- if(updateInputs&&c.yRange){c.minInput.value=empty?'':scaleInputValue(c.yRange[0]);c.maxInput.value=empty?'':scaleInputValue(c.yRange[1]);}
+ if(updateInputs&&c.yRange){
+  c.minInput.value=empty?'':String(c.yRange[0]);
+  c.maxInput.value=empty?'':String(c.yRange[1]);
+ }
 }
 function toggleAutoY(c,enabled){
  if(!data?.rows||!c)return;
@@ -163,17 +198,44 @@ function panCombinedY(value){
 function validY(a,b){const span=b-a;return Number.isFinite(a)&&Number.isFinite(b)&&b>a&&Number.isFinite(span)&&span>Math.max(Math.abs(a),Math.abs(b),1)*Number.EPSILON*32;}
 function readScaleInput(input){const value=input.value.trim().replace(',','.');return value?Number(value):NaN;}
 function createScaleControls(c){
- const form=element('form','y-controls');form.noValidate=true;
- const label=element('label','et-check'),auto=element('input');auto.type='checkbox';auto.checked=true;const autoText=element('span');label.append(auto,autoText);
+ const form=element('form','y-controls');
+ form.noValidate=true;
+ const label=element('label','et-check'),auto=element('input'),autoText=element('span');
+ auto.type='checkbox';
+ label.append(auto,autoText);
  const fields=element('div','y-fields');
- function bound(which){const l=element('label','et-field'),text=element('span'),input=element('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.spellcheck=false;input.required=true;input.dataset.bound=which;input.setAttribute('aria-describedby','y-error-'+c.index);l.append(text,input);fields.append(l);return {input,text};}
- const min=bound('min'),max=bound('max'),apply=element('button','et-button');apply.type='submit';fields.append(apply);
- const plus=element('button','et-button y-zoom','Y+'),minus=element('button','et-button y-zoom','Y−');plus.type=minus.type='button';fields.append(plus,minus);
+ function addBound(){
+  const label=element('label','et-field'),text=element('span'),input=element('input');
+  input.type='text';
+  input.inputMode='decimal';
+  input.autocomplete='off';
+  input.spellcheck=false;
+  input.required=true;
+  input.setAttribute('aria-describedby','y-error-'+c.index);
+  label.append(text,input);
+  fields.append(label);
+  return {input,text};
+ }
+ const min=addBound(),max=addBound(),apply=element('button','et-button');
+ const plus=element('button','et-button','Y+'),minus=element('button','et-button','Y−');
+ apply.type='submit';
+ plus.type=minus.type='button';
+ fields.append(apply,plus,minus);
  const mode=element('span','y-mode');form.append(label,fields,mode);
  const error=element('p','y-error');error.id='y-error-'+c.index;error.hidden=true;error.setAttribute('role','alert');
  Object.assign(c,{scaleForm:form,autoInput:auto,autoText,minInput:min.input,maxInput:max.input,minText:min.text,maxText:max.text,applyButton:apply,plusButton:plus,minusButton:minus,mode,scaleError:error,errorKey:null});
  auto.addEventListener('change',()=>toggleAutoY(c,auto.checked));
- form.addEventListener('submit',e=>{e.preventDefault();if(c.autoY)return;const a=readScaleInput(c.minInput),b=readScaleInput(c.maxInput);if(!validY(a,b)){setScaleError(c,'yInvalid');(Number.isFinite(a)?c.maxInput:c.minInput).focus();return;}setManualY(c,a,b);});
+ form.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(c.autoY)return;
+  const min=readScaleInput(c.minInput),max=readScaleInput(c.maxInput);
+  if(!validY(min,max)){
+   setScaleError(c,'yInvalid');
+   (Number.isFinite(min)?c.maxInput:c.minInput).focus();
+   return;
+  }
+  setManualY(c,min,max);
+ });
  plus.addEventListener('click',()=>zoomY(c,.5));minus.addEventListener('click',()=>zoomY(c,2));
  return [form,error];
 }
@@ -184,7 +246,10 @@ function translateChart(c){
  c.autoText.textContent=tr('autoY');c.autoInput.setAttribute('aria-label',tr('autoYAria',{signal:s.label}));
  c.minText.textContent=tr('min');c.maxText.textContent=tr('max');c.applyButton.textContent=tr('apply');
  c.minInput.setAttribute('aria-label',tr('yMinAria',{signal:s.label}));c.maxInput.setAttribute('aria-label',tr('yMaxAria',{signal:s.label}));
- for(const [button,key]of[[c.plusButton,'yZoomIn'],[c.minusButton,'yZoomOut']]){button.title=tr(key);button.setAttribute('aria-label',tr(key));}
+ for(const [button,key] of [[c.plusButton,'yZoomIn'],[c.minusButton,'yZoomOut']]){
+  button.title=tr(key);
+  button.setAttribute('aria-label',button.title+' · '+s.label);
+ }
  syncScaleControls(c);if(c.errorKey)setScaleError(c,c.errorKey);
 }
 function updateChartVisibility(){
@@ -194,37 +259,69 @@ function updateChartVisibility(){
  $('noSignals').hidden=hasSignals;
  for(const c of charts){
   c.card.hidden=c.legend.hidden=c.reading.hidden=c.combinedControls.hidden=!c.series.visible;
-  (combined?c.combinedControls:c.scaleHome).append(c.scaleForm,c.scaleError);
+  const destination=combined?c.combinedControls:c.scaleHome;
+  if(c.scaleForm.parentElement!==destination)destination.append(c.scaleForm,c.scaleError);
  }
 
  scheduleDraw();
 }
+function createChart(s,i){
+ Object.assign(s,{visible:true,colorIndex:i});
+ const label=element('label','signal'),check=element('input');
+ check.type='checkbox';
+ check.checked=true;
+ const dot=element('i','signal-color'),text=element('span','signal-text'),signalLabel=element('span','signal-label');
+ text.append(signalLabel,element('span','signal-source',s.name));
+ label.append(check,dot,text);
+ $('signals').append(label);
+ const card=element('article','chart-card et-panel'),head=element('div','chart-heading'),titleWrap=element('div','chart-title'),color=element('i'),title=element('h2');
+ titleWrap.append(color,title);
+ head.append(titleWrap);
+ const canvas=element('canvas','chart-canvas');
+ canvas.setAttribute('role','application');
+ const reading=element('div','reading'),readingLabel=element('span'),readingValue=element('strong','','—');
+ const cursorValues=element('div','cursor-samples'),cursorA=element('span'),cursorB=element('span');
+ cursorValues.hidden=true;
+ cursorValues.append(cursorA,cursorB);
+ reading.append(readingLabel,readingValue,cursorValues);
+ $('readings').append(reading);
+ const legend=element('li'),legendDot=element('i','signal-color'),legendLabel=element('span'),legendRange=element('span','et-muted');
+ legendDot.dataset.pattern=signalPattern(s);
+ legendDot.setAttribute('aria-hidden','true');
+ const legendText=element('span','legend-text');
+ legendText.append(legendLabel,legendRange);
+ legend.append(legendDot,legendText);
+ $('combinedLegend').append(legend);
+ const c={index:i,series:s,card,canvas,title,reading,readingLabel,readingValue,cursorValues,cursorA,cursorB,signalLabel,check,dot,color,legend,legendDot,legendLabel,legendRange,autoY:true,manualRange:null,yRange:[0,1],geometry:null};
+ const scaleHome=element('div'),combinedControls=element('div','combined-scale-row'),combinedScaleLabel=element('h3');
+ combinedControls.append(combinedScaleLabel);
+ $('combinedScaleControls').append(combinedControls);
+ Object.assign(c,{scaleHome,combinedControls,combinedScaleLabel});
+ scaleHome.append(...createScaleControls(c));
+ card.append(head,scaleHome,canvas);
+ $('charts').append(card);
+ bindChart(c);
+ check.addEventListener('change',()=>{
+  s.visible=check.checked;
+  updateChartVisibility();
+ });
+ return c;
+}
+
+/** @param {CsvArchive} d Parsed and prepared archive returned by the worker. */
 function mountData(d){
  combinedPlot.yPanState=null;
  if(drag)drag.canvas.style.cursor='crosshair';
  if(overviewDrag)overview.style.cursor='';
  combinedPlot.geometry=combinedPlot.cursorLayer=null;overviewBase=null;
  drag=overviewDrag=null;measurement={A:null,B:null,active:'A'};$('measureMode').checked=false;
- data=d;charts=[];hover=-1;$('signals').replaceChildren();$('charts').replaceChildren();$('readings').replaceChildren();$('combinedLegend').replaceChildren();$('fileName').textContent=d.fileName;
- $('combinedScaleControls').replaceChildren();
- d.series.forEach((s,i)=>{
-  Object.assign(s,titleInfo(s.name),{visible:true,colorIndex:i});
-  const label=element('label','signal'),check=element('input');check.type='checkbox';check.checked=true;check.dataset.signal=i;
-  const dot=element('i','signal-color'),text=element('span','signal-text'),signalLabel=element('span','signal-label');text.append(signalLabel,element('span','signal-source',s.name));label.append(check,dot,text);$('signals').append(label);
-  const card=element('article','chart-card et-panel'),head=element('div','chart-heading'),titleWrap=element('div','chart-title'),color=element('i'),title=element('h2');titleWrap.append(color,title);head.append(titleWrap);
-  const canvas=element('canvas','chart-canvas');canvas.tabIndex=0;canvas.setAttribute('role','img');
-  const reading=element('div','reading'),readingLabel=element('span'),readingValue=element('strong','','—');reading.append(readingLabel,readingValue);$('readings').append(reading);
-  const legend=element('li'),legendDot=element('i','signal-color'),legendLabel=element('span'),legendRange=element('span','et-muted');
-  legend.append(legendDot,legendLabel,legendRange);$('combinedLegend').append(legend);
-  const c={index:i,series:s,card,canvas,title,reading,readingLabel,readingValue,signalLabel,dot,color,legend,legendDot,legendLabel,legendRange,autoY:true,manualRange:null,yRange:[0,1],geometry:null};
-  const scaleHome=element('div'),combinedControls=element('div','combined-scale-row'),combinedScaleLabel=element('h3');
-  combinedControls.append(combinedScaleLabel);$('combinedScaleControls').append(combinedControls);
-  Object.assign(c,{scaleHome,combinedControls,combinedScaleLabel});
-  scaleHome.append(...createScaleControls(c));
-  card.append(head,scaleHome,canvas);$('charts').append(card);charts.push(c);translateChart(c);bindChart(c);
-  check.addEventListener('change',()=>{s.visible=check.checked;updateChartVisibility();});
- });
- $('workspace').dataset.empty=String(!d.rows);updateChartVisibility();applyLanguage();toggleMeasurement();if(d.rows)reset();
+ data=d;
+ hover=-1;
+ for(const id of ['signals','charts','readings','combinedLegend','combinedScaleControls'])$(id).replaceChildren();
+ charts=d.series.map(createChart);
+ $('workspace').dataset.empty=String(!d.rows);
+ $('readingsLink').hidden=!d.rows;
+ updateChartVisibility();applyLanguage();toggleMeasurement();if(d.rows)reset();
 }
 function mountEmptyWorkspace(){
  const names=['Frequency [Hz](float)','Motor Curr [A](float)','Motor Volt [V](float)','Cells Temp [°C](float)','Trafo Temp [°C](float)','Grid Voltage [V](float)','Curr. line [A](float)'];
@@ -239,6 +336,7 @@ function stopLoad(){
  progressState=null;
  $('loading').hidden=true;
  $('workspace').inert=false;
+ $('main').inert=false;
  if(document.activeElement===$('cancelLoad'))$('openBtn').focus();
 }
 function loadFile(file){
@@ -251,7 +349,9 @@ function loadFile(file){
  }catch{showError('errorWorker');return;}
  finally{if(url)URL.revokeObjectURL(url);}
  $('loading').hidden=false;
+ if($('help').open)$('help').close();
  $('workspace').inert=true;
+ $('main').inert=true;
  $('cancelLoad').focus();
  progressState={key:'progressRead',args:{file:file.name}};
  renderProgress();
@@ -277,10 +377,15 @@ function loadFile(file){
 
 function paintTheme(){const css=getComputedStyle(document.documentElement),dark=document.documentElement.dataset.theme==='dark';return {grid:css.getPropertyValue('--et-border').trim(),muted:css.getPropertyValue('--et-muted').trim(),bg:css.getPropertyValue('--et-bg').trim(),surface:css.getPropertyValue('--et-surface').trim(),accent:css.getPropertyValue('--et-accent').trim(),onAccent:css.getPropertyValue('--et-on-accent').trim(),soft:css.getPropertyValue('--et-soft').trim(),colors:palette[dark?'dark':'light']};}
 function signalColor(s,theme){return theme.colors[s.colorIndex%theme.colors.length];}
-function chartSeries(c,lo,hi,width,top,height){
- const first=lower(view[0]),end=upper(view[1]);
- const points=collect(c.series,lo,hi,width,...view);
- const {min:rawMin,max:rawMax,extent}=yRange(c.series,first,end-1);
+function signalPattern(series){
+ return Math.floor(series.colorIndex/palette.light.length)%signalPatterns.length;
+}
+
+function chartSeries(c,times,start,end,first,last,width,top,height){
+ // Neighbouring records allow strokes to reach the edge of the viewport.
+ const lo=Math.max(0,first-1),hi=Math.min(times.length-1,last+1);
+ const points=collect(c.series,lo,hi,width,times,start,end);
+ const {min:rawMin,max:rawMax,extent}=yRange(c.series,first,last);
  const autoRange=niceAxis(rawMin,rawMax),[min,max]=c.autoY?autoRange:(c.manualRange||autoRange);
  if(c.yExtent?.[0]!==extent?.[0]||c.yExtent?.[1]!==extent?.[1])c.yPanOrigin=min;
  c.yExtent=extent;
@@ -299,18 +404,22 @@ function drawPlot(plot,series,theme){
   for(let i=0;i<=4;i++){const yy=top+ph*i/4,xx=left+pw*i/4;ctx.moveTo(left,yy);ctx.lineTo(left+pw,yy);ctx.moveTo(xx,top);ctx.lineTo(xx,top+ph);}
   ctx.stroke();if(!combined)syncScaleControls(plot,true);syncYPan(plot);return;
  }
- const lo=Math.max(0,lower(view[0])-1),hi=Math.min(data.rows-1,upper(view[1]));
- const lines=series.map(c=>chartSeries(c,lo,hi,pw,top,ph));
+ const [start,end]=view,{times}=data;
+ const first=lower(start,times),last=upper(end,times)-1;
+ const lines=series.map(c=>chartSeries(c,times,start,end,first,last,pw,top,ph));
  plot.cursorLayer.lines=lines.map(({c,y})=>({c,y}));
  syncYPan(plot);
- const x=t=>left+(t-view[0])/(view[1]-view[0])*pw;
+ const x=t=>left+(t-start)/(end-start)*pw;
  ctx.font='11px "Segoe UI",Arial';ctx.lineWidth=1;ctx.textBaseline='middle';
  ctx.strokeStyle=theme.grid;
  if(combined){
   ctx.beginPath();
   for(let i=0;i<=4;i++){const yy=top+ph*i/4;ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);}
   ctx.stroke();
-  for(const {c,min,max,hasData} of lines)c.legendRange.textContent=hasData?'('+compact(min)+' … '+compact(max)+')':'';
+  for(const {c,min,max,hasData} of lines){
+   c.legendRange.textContent=hasData?'('+compact(min)+' … '+compact(max)+')':'—';
+   c.legendRange.title=hasData?'':tr('noData');
+  }
  }else{
   const {min,step:yStep,max,y}=lines[0];
   const first=Math.ceil((min-yStep*1e-9)/yStep)*yStep;
@@ -322,7 +431,8 @@ function drawPlot(plot,series,theme){
  for(const {c,points,y} of lines){
   const color=signalColor(c.series,theme),values=c.series.values;
   ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=1.4;ctx.lineJoin='round';
-  traceSignal(ctx,points,values,i=>x(data.times[i]),y);
+  if(combined)ctx.setLineDash(signalPatterns[signalPattern(c.series)]);
+  traceSignal(ctx,points,values,i=>x(times[i]),y);
  }
  ctx.restore();
  if(!lines.some(line=>line.hasData)){ctx.fillStyle=theme.muted;ctx.textAlign='center';ctx.fillText(tr('noData'),left+pw/2,top+ph/2);}
@@ -366,7 +476,7 @@ function drawOverview(theme){
   ctx.fillStyle=theme.bg;ctx.fillRect(2,4,w-4,h-8);
   if(data.rows){
    const {left,pw,x}=overviewScale(w);
-   const points=collect(s,0,data.rows-1,pw),{min,max}=yRange(s,0,data.rows-1),y=v=>8+(max-v)/(max-min)*(h-16);
+   const points=collect(s,0,data.rows-1,pw,data.times),{min,max}=yRange(s,0,data.rows-1),y=v=>8+(max-v)/(max-min)*(h-16);
    ctx.save();ctx.beginPath();ctx.rect(left,4,pw,h-8);ctx.clip();ctx.strokeStyle=ctx.fillStyle=theme.muted;ctx.lineWidth=1;
    traceSignal(ctx,points,s.values,i=>x(data.times[i]),y);
    ctx.restore();
@@ -394,7 +504,11 @@ function scheduleCursorDraw(){
   if(baseDirty){
    baseDirty=false;
    theme=paintTheme();
-   for(const c of charts)c.dot.style.background=c.color.style.background=c.legendDot.style.background=signalColor(c.series,theme);
+   for(const c of charts){
+    const color=signalColor(c.series,theme);
+    c.dot.style.background=c.color.style.background=color;
+    c.legendDot.style.setProperty('--signal-color',color);
+   }
    for(const plot of plots)drawPlot(plot,combined?visible:[plot],theme);
    drawOverview(theme);
   }
@@ -404,15 +518,27 @@ function scheduleCursorDraw(){
 }
 let hoverDirty=false;
 
+function sampleValue(series,index){
+ const value=series.values[index];
+ return Number.isFinite(value)?formatValue(value)+(series.unit?' '+series.unit:''):'—';
+}
 function updateHover(){
- $('cursorTime').textContent=!data?.rows?'—':hover>=0?formatTime(data.times[hover]):tr('cursorHint');if(!data)return;
- for(const c of charts){const s=c.series,val=hover>=0?s.values[hover]:NaN;const text=hover>=0?formatValue(val)+(s.unit?' '+s.unit:''):'';c.readingValue.textContent=text||'—';}
+ $('cursorTime').textContent=!data?.rows?'—':hover>=0?formatTime(data.times[hover]):tr('cursorHint');
+ for(const chart of charts)chart.readingValue.textContent=sampleValue(chart.series,hover);
+}
+function selectSample(index){
+ if(index===hover)return;
+ hover=index;
+ hoverDirty=true;
+ scheduleCursorDraw();
 }
 function setHover(t){
  if(!data?.rows)return;
  const i=nearest(t),next=Math.abs(data.times[i]-t)>data.gapLimit&&data.times[i]!==t?-1:i;
- if(next===hover)return;
- hover=next;hoverDirty=true;scheduleCursorDraw();
+ selectSample(next);
+}
+function setText(element,value){
+ if(element.textContent!==value)element.textContent=value;
 }
 function updateMeasurement(){
  const enabled=!!data?.rows&&$('measureMode').checked;
@@ -420,10 +546,16 @@ function updateMeasurement(){
  $('measurementReadings').hidden=$('measureInstructions').hidden=$('clearMeasurement').hidden=!enabled;
  for(const key of ['A','B']){
   const reading=$('time'+key),value=measurement[key]===null?'—':formatTime(data.times[measurement[key]]);
-  if(reading.textContent!==value)reading.textContent=value;
+  setText(reading,value);
  }
  const delta=$('deltaTime'),value='Δt = '+(measurement.A===null||measurement.B===null?'—':formatDuration(timeDifference(data.times[measurement.A],data.times[measurement.B]),tr('durationDays'),data.hasMilliseconds));
- if(delta.textContent!==value)delta.textContent=value;
+ setText(delta,value);
+ if(!enabled)return;
+ setText($('activeCursor'),tr('activeCursor',{cursor:measurement.active}));
+ for(const chart of charts){
+  setText(chart.cursorA,'A: '+sampleValue(chart.series,measurement.A));
+  setText(chart.cursorB,'B: '+sampleValue(chart.series,measurement.B));
+ }
 }
 function setMeasurement(key,index,advance=false){
  if(measurement[key]===index&&measurement.active===key&&!advance)return;
@@ -432,6 +564,7 @@ function setMeasurement(key,index,advance=false){
  updateMeasurement();scheduleCursorDraw();
 }
 function clearMeasurement(){
+ if(drag)drag.canvas.style.cursor='crosshair';
  drag=null;measurement={A:null,B:null,active:'A'};
  updateMeasurement();scheduleCursorDraw();
 }
@@ -452,14 +585,88 @@ function drawMeasurement(ctx,x,top,ph,theme){
 function toggleMeasurement(){
  if(drag)drag.canvas.style.cursor='crosshair';
  drag=null;
+ const enabled=$('measureMode').checked;
  for(const {canvas} of [combinedPlot,...charts]){
-  if($('measureMode').checked)canvas.setAttribute('aria-describedby','measureInstructions');
-  else canvas.removeAttribute('aria-describedby');
+  canvas.setAttribute('aria-describedby',enabled?'measureInstructions':'sampleInstructions');
+  canvas.tabIndex=data?.rows?0:-1;
  }
+ for(const chart of charts)chart.cursorValues.hidden=!enabled;
  updateMeasurement();scheduleCursorDraw();
 }
 $('measureMode').addEventListener('change',toggleMeasurement);
 $('clearMeasurement').addEventListener('click',clearMeasurement);
+
+function navigateMeasurement(key){
+ const active=measurement.active;
+ const index=measurement[active];
+ switch(key){
+  case 'a': case 'b':
+   measurement.active=key.toUpperCase();
+   updateMeasurement();
+   break;
+  case 'arrowleft': case 'arrowright': {
+   const step=key==='arrowleft'?-1:1;
+   const next=index===null?nearest((view[0]+view[1])/2):Math.max(0,Math.min(data.rows-1,index+step));
+   setMeasurement(active,next);
+   break;
+  }
+  case 'enter': case ' ':
+   setMeasurement(active,hover>=0?hover:nearest((view[0]+view[1])/2),true);
+   break;
+  case 'home': case 'end':
+   setMeasurement(active,key==='home'?0:data.rows-1);
+   break;
+  case 'delete':
+   clearMeasurement();
+   break;
+  case 'escape':
+   $('measureMode').checked=false;
+   toggleMeasurement();
+   break;
+  default:
+   return false;
+ }
+ return true;
+}
+
+function navigateTime(key){
+ switch(key){
+  case 'arrowleft': pan(-.25); break;
+  case 'arrowright': pan(.25); break;
+  case '+': case '=': zoom(.5); break;
+  case '-': case '−': zoom(2); break;
+  case 'home': case '0': reset(); break;
+  default: return false;
+ }
+ return true;
+}
+
+function keyNavigation(event){
+ if(!data?.rows||event.ctrlKey||event.altKey||event.metaKey)return;
+ const key=event.key.toLowerCase();
+ if(event.currentTarget!==overview){
+  if(key==='r'){
+   $('sampleReadings').focus();
+   event.preventDefault();
+   return;
+  }
+  if($('measureMode').checked){
+   if(navigateMeasurement(key)){
+    event.preventDefault();
+    return;
+   }
+  }else if(['enter',' ','arrowup','arrowdown'].includes(key)){
+   const first=lower(view[0],data.times),last=upper(view[1],data.times)-1;
+   const start=hover<first||hover>last?nearest((view[0]+view[1])/2):hover;
+   const step=key==='arrowup'?-1:key==='arrowdown'?1:0;
+   if(first<=last)selectSample(Math.max(first,Math.min(last,start+step)));
+   else selectSample(-1);
+   event.preventDefault();
+   return;
+  }
+ }
+ if(navigateTime(key))event.preventDefault();
+}
 
 function measurementHit(plot,event){
  const g=plot.geometry;
@@ -551,13 +758,15 @@ function bindChart(c){
   if(drag.view){if(!drag.moved)setHover(pointerTime(e));}
   else if(drag.moved){if(drag.measurement)setMeasurement(drag.measurement,nearest(pointerTime(e)));}
   else if(drag.pending)setMeasurement(drag.pending,nearest(drag.time),true);
-  else if(drag.measurement)measurement.active=drag.measurement;
+  else if(drag.measurement)setMeasurement(drag.measurement,measurement[drag.measurement]);
   drag=null;canvas.style.cursor='crosshair';
  });
  const cancelDrag=e=>{if(ownsDrag(e)){drag=null;canvas.style.cursor='crosshair';}};
  canvas.addEventListener('lostpointercapture',cancelDrag);
  canvas.addEventListener('pointercancel',cancelDrag);
- canvas.addEventListener('pointerleave',e=>{if(!drag&&e.pointerType!=='touch'){hover=-1;hoverDirty=true;scheduleCursorDraw();}});
+ canvas.addEventListener('pointerleave',e=>{
+  if(!drag&&e.pointerType!=='touch')selectSample(-1);
+ });
 }
 
 function overviewHit(e){
@@ -617,33 +826,107 @@ overview.addEventListener('dblclick',reset);overview.addEventListener('keydown',
 bindChart(combinedPlot);
 $('combineCharts').addEventListener('change',updateChartVisibility);
 $('cancelLoad').addEventListener('click',stopLoad);
-$('loading').addEventListener('keydown',e=>{if(e.key==='Escape')stopLoad();});
+$('loading').addEventListener('keydown',event=>{
+ if(event.key==='Escape')stopLoad();
+ else if(event.key==='Tab')event.preventDefault();
+});
 window.addEventListener('pagehide',stopLoad);
 $('openBtn').addEventListener('click',()=>$('fileInput').click());
 $('fileInput').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
-$('helpBtn').addEventListener('click',()=>$('help').showModal());$('closeHelp').addEventListener('click',()=>$('help').close());
+$('helpBtn').addEventListener('click',()=>$('help').showModal());
+$('closeHelp').addEventListener('click',()=>$('help').close());
+$('help').addEventListener('close',()=>{if(!worker)$('helpBtn').focus();});
 $('resetBtn').addEventListener('click',reset);$('zoomInBtn').addEventListener('click',()=>zoom(.5));$('zoomOutBtn').addEventListener('click',()=>zoom(2));$('prevBtn').addEventListener('click',()=>pan(-.8));$('nextBtn').addEventListener('click',()=>pan(.8));
 for(const b of document.querySelectorAll('.preset'))b.addEventListener('click',()=>{const span=Number(b.dataset.span),center=hover>=0?data.times[hover]:(view[0]+view[1])/2;setView(center-span/2,center+span/2);});
-$('allBtn').addEventListener('click',()=>{for(const input of $('signals').querySelectorAll('input')){input.checked=true;input.dispatchEvent(new Event('change'));}});
+$('allBtn').addEventListener('click',()=>{
+ for(const chart of charts)chart.check.checked=chart.series.visible=true;
+ updateChartVisibility();
+});
 const signalPicker=$('signalPicker');
 document.addEventListener('click',e=>{
  if(signalPicker.open&&!signalPicker.contains(e.target))signalPicker.open=false;
+});
+document.addEventListener('focusin',event=>{
+ if(signalPicker.open&&!signalPicker.contains(event.target))signalPicker.open=false;
 });
 signalPicker.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||!signalPicker.open)return;
  e.preventDefault();signalPicker.open=false;signalPicker.querySelector('summary').focus();
 });
-$('rangeForm').addEventListener('submit',e=>{e.preventDefault();const a=parseInput($('fromInput').value),b=parseInput($('toInput').value);if(!Number.isFinite(a)||!Number.isFinite(b)||a>=b){showError('errorRange');return;}showError();setView(a,b);});
-function closeLanguageMenu(restoreFocus=false){$('languageMenu').hidden=true;$('languageBtn').setAttribute('aria-expanded','false');if(restoreFocus)$('languageBtn').focus();}
-function openLanguageMenu(){const menu=$('languageMenu');menu.hidden=false;$('languageBtn').setAttribute('aria-expanded','true');menu.querySelector('[aria-checked="true"]').focus();}
-$('languageBtn').addEventListener('click',()=>{if($('languageMenu').hidden)openLanguageMenu();else closeLanguageMenu(true);});
-$('languageBtn').addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();openLanguageMenu();}});
-$('languageMenu').addEventListener('click',e=>{const button=e.target.closest('[data-language]');if(!button)return;lang=button.dataset.language;try{localStorage.setItem('hmi-language',lang);}catch{}applyLanguage();closeLanguageMenu(true);});
-$('languageMenu').addEventListener('keydown',e=>{const items=[...e.currentTarget.querySelectorAll('[data-language]')],index=items.indexOf(document.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();let next=e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;items[next].focus();}else if(e.key==='Escape'){e.preventDefault();closeLanguageMenu(true);}else if(e.key==='Tab')closeLanguageMenu();});
+function clearRangeError(){
+ $('rangeError').hidden=true;
+ $('fromInput').removeAttribute('aria-invalid');
+ $('toInput').removeAttribute('aria-invalid');
+}
+$('rangeForm').addEventListener('input',clearRangeError);
+$('rangeForm').addEventListener('submit',event=>{
+ event.preventDefault();
+ const from=$('fromInput'),to=$('toInput');
+ const start=parseInput(from.value),end=parseInput(to.value);
+ if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end){
+  $('rangeError').hidden=false;
+  const invalid=Number.isFinite(start)?to:from;
+  invalid.setAttribute('aria-invalid','true');
+  invalid.focus();
+  return;
+ }
+ setView(start,end);
+});
+function closeLanguageMenu(restoreFocus=false){
+ $('languageMenu').hidden=true;
+ $('languageBtn').setAttribute('aria-expanded','false');
+ if(restoreFocus)$('languageBtn').focus();
+}
+function openLanguageMenu(){
+ const menu=$('languageMenu');
+ menu.hidden=false;
+ $('languageBtn').setAttribute('aria-expanded','true');
+ menu.querySelector('[aria-checked="true"]').focus();
+}
+$('languageBtn').addEventListener('click',()=>{
+ if($('languageMenu').hidden)openLanguageMenu();
+ else closeLanguageMenu(true);
+});
+$('languageBtn').addEventListener('keydown',event=>{
+ if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+ event.preventDefault();
+ openLanguageMenu();
+});
+$('languageMenu').addEventListener('click',event=>{
+ const button=event.target.closest('[data-language]');
+ if(!button)return;
+ lang=button.dataset.language;
+ try{localStorage.setItem('hmi-language',lang);}catch{}
+ applyLanguage();
+ closeLanguageMenu(true);
+});
+$('languageMenu').addEventListener('keydown',event=>{
+ const items=[...event.currentTarget.querySelectorAll('[data-language]')];
+ const index=items.indexOf(document.activeElement);
+ switch(event.key){
+  case 'ArrowDown': items[(index+1)%items.length].focus(); break;
+  case 'ArrowUp': items[(index-1+items.length)%items.length].focus(); break;
+  case 'Home': items[0].focus(); break;
+  case 'End': items.at(-1).focus(); break;
+  case 'Escape': closeLanguageMenu(true); break;
+  case 'Tab':
+   // Start native Tab navigation at the menu button in either direction.
+   closeLanguageMenu(true);
+   return;
+  default: return;
+ }
+ event.preventDefault();
+});
 document.addEventListener('click',e=>{if(!e.target.closest('.language-picker'))closeLanguageMenu();});
 document.addEventListener('focusin',e=>{if(!e.target.closest('.language-picker'))closeLanguageMenu();});
 new MutationObserver(scheduleDraw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 window.addEventListener('resize',scheduleDraw);
+const sidebar=document.querySelectorAll('.sidebar')[0];
+if(sidebar){
+ const fitSidebar=()=>{sidebar.dataset.fits=String(sidebar.offsetHeight+32<=window.innerHeight);};
+ new ResizeObserver(fitSidebar).observe(sidebar);
+ window.addEventListener('resize',fitSidebar);
+}
 document.addEventListener('dragenter',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();dragDepth++;$('dragOverlay').hidden=false;}});
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
 document.addEventListener('dragleave',e=>{e.preventDefault();dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('dragOverlay').hidden=true;});

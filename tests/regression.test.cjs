@@ -44,7 +44,7 @@ test('CSV: missing count includes accepted numeric signals only',async()=>{
 });
 function trace(c,data,width=1000){
  const moves=[],lines=[],markers=[],ctx={beginPath(){},stroke(){},fill(){},moveTo(...v){moves.push(v);},lineTo(...v){lines.push(v);},arc(...v){markers.push(v);}};
- c.traceSignal(ctx,c.collect(data.series[0],0,data.rows-1,width),data.series[0].values,i=>i,v=>v);
+ c.traceSignal(ctx,c.collect(data.series[0],0,data.rows-1,width,data.times),data.series[0].values,i=>i,v=>v);
  return {moves,lines,markers};
 }
 test('Rendering: 1, empty, 3 produces two markers and no connecting line',async()=>{
@@ -86,7 +86,7 @@ test('Time: HMI parser, display inputs and duplicates preserve milliseconds',asy
  const c=utils(data);assert.equal(data.duplicates,1);assert.equal(data.hasMilliseconds,true);
  assert.equal(c.timeDifference(data.times[0],data.times[1]),1125);
  for(const t of data.times)assert.equal(c.parseInput(c.inputTime(t)),t);
- assert.equal(c.nearest(data.times[1]),1); // stable first match; keyboard can select either duplicate
+ assert.equal(c.nearestIndex(data.times[1],data.times),1); // Stable first match; keyboard can select either duplicate.
  assert.ok(Number.isNaN(c.parseInput('2026-02-31T12:00:00.001')));
  assert.equal((await parse(csv(['2026-12-06 00:00:00,1']))).data.hasMilliseconds,false);
 });
@@ -94,7 +94,7 @@ test('Time: HMI parser, display inputs and duplicates preserve milliseconds',asy
 // A deliberately small DOM event harness exercises the production handlers.
 // These checks do not replace a real browser/Canvas layout and pointer test.
 class Element{
- constructor(){this.children=[];this.events={};this.attributes={};this.dataset={};this.style={};this.value='';this.checked=false;this.width=800;this.height=300;this.clientWidth=800;}
+ constructor(){this.children=[];this.events={};this.attributes={};this.dataset={};this.style={setProperty(){}};this.value='';this.checked=false;this.width=800;this.height=300;this.clientWidth=800;}
  append(...items){for(const item of items){if(item.parentElement)item.parentElement.children=item.parentElement.children.filter(child=>child!==item);item.parentElement=this;this.children.push(item);}}
  before(){} after(){} replaceChildren(...items){for(const child of this.children)child.parentElement=null;this.children=[];this.append(...items);}
  setAttribute(k,v){this.attributes[k]=String(v);}removeAttribute(k){delete this.attributes[k];}
@@ -189,6 +189,36 @@ test('App form keeps both fractional bounds and the cursor delta in a subsecond 
  run('pan(.5)');
  assert.equal(run('view[1]-view[0]'),250);
 });
+
+test('App keyboard: sample readings and A/B readings are available as text',async()=>{
+ const {run,get}=await mounted();
+ const canvas=run('charts[0].canvas');
+ run('setView(data.times[0],data.times[3])');
+ canvas.dispatch('keydown',{key:'Enter'});
+ assert.equal(run('hover'),1);
+ canvas.dispatch('keydown',{key:'ArrowDown'});
+ assert.equal(run('hover'),2);
+ run('updateHover()');
+ assert.equal(run('charts[0].readingValue.textContent'),'3');
+ assert.match(get('cursorTime').textContent,/59\.250$/);
+ get('measureMode').checked=true;
+ get('measureMode').dispatch('change');
+ canvas.dispatch('keydown',{key:'Home'});
+ canvas.dispatch('keydown',{key:'b'});
+ canvas.dispatch('keydown',{key:'End'});
+ assert.equal(run('charts[0].cursorA.textContent'),'A: 1');
+ assert.equal(run('charts[0].cursorB.textContent'),'B: 5');
+ assert.equal(get('activeCursor').textContent,'Активний курсор: B');
+ canvas.dispatch('keydown',{key:'Escape'});
+ assert.equal(run('charts[0].cursorValues.hidden'),true);
+});
+
+test('App: displayed manual Y bounds survive reapplication at subdecimal scales',async()=>{
+ const {run}=await mounted();
+ run('setManualY(charts[0],0.00125,0.00175); charts[0].scaleForm.dispatch("submit")');
+ assert.equal(run('JSON.stringify(charts[0].yRange)'),'[0.00125,0.00175]');
+ assert.equal(run('charts[0].errorKey'),null);
+});
 test('App: mode starts empty, hides readings and restores even offscreen cursors',async()=>{
  const {run,get,ctx}=await mounted();
  get('measureMode').checked=true;get('measureMode').dispatch('change');
@@ -275,7 +305,7 @@ test('Rendering: missing values every 64 rows keep draw work proportional to wid
   const t=start+(i+(i>=8000?100:0))*1000;
   return new Date(t).toISOString().slice(0,-1)+','+(i%64===0?'':i===peak?1000:i===peak+1?-900:i%31);
  })));
- const c=utils(data),width=64,points=c.collect(data.series[0],0,n-1,width);
+ const c=utils(data),width=64,points=c.collect(data.series[0],0,n-1,width,data.times);
  assert.equal(data.missing,n/64);
  assert.equal(data.gaps,1);
  assert.ok(points.length<=width*42,points.length);
@@ -292,7 +322,7 @@ test('Rendering: missing values every 64 rows keep draw work proportional to wid
   previous=last=i;
  }
  const first=peak-3,lastInView=peak+2;
- const detailed=c.collect(data.series[0],first,lastInView,width);
+ const detailed=c.collect(data.series[0],first,lastInView,width,data.times);
  assert.deepEqual(Array.from(detailed).filter(i=>i>=0),Array.from({length:6},(_,i)=>first+i));
  assert.deepEqual(Array.from(c.yRange(data.series[0],peak,peak+1).extent),[-900,1000]);
  assert.deepEqual(Array.from(c.yRange(data.series[0],peak-1,peak-1).extent),[(peak-1)%31,(peak-1)%31]);

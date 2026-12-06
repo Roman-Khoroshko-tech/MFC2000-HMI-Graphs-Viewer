@@ -45,15 +45,16 @@
             <div id="signals" class="signals"></div>
           </div>
         </details>
-        <section class="sidebar-section side-readings" aria-labelledby="cursorValuesTitle">
+        <section id="sampleReadings" class="sidebar-section side-readings" aria-labelledby="cursorValuesTitle" tabindex="-1">
           <div class="readings-heading">
             <h2 id="cursorValuesTitle" class="eyebrow" data-i18n="cursorValues">Значення під курсором</h2>
             <div id="cursorTime" class="sidebar-time"></div>
           </div>
           <div id="measurementReadings" class="measurement-readings" hidden>
-            <div role="status">A <span aria-hidden="true">━ </span><span id="timeA">—</span></div>
-            <div role="status">B <span aria-hidden="true">┅ </span><span id="timeB">—</span></div>
-            <output id="deltaTime" data-i18n-aria="timeDifference">Δt = —</output>
+            <p>A <span aria-hidden="true">━ </span><span id="timeA">—</span></p>
+            <p>B <span aria-hidden="true">┅ </span><span id="timeB">—</span></p>
+            <p id="deltaTime" role="group" data-i18n-aria="timeDifference">Δt = —</p>
+            <p id="activeCursor"></p>
           </div>
           <div id="readings"></div>
         </section>
@@ -70,20 +71,28 @@ Shift + коліщатко — масштаб Y.
             <div class="toolbar et-row"><button class="et-button small preset" data-span="3600000" data-i18n="oneHour">1 год</button><button class="et-button small preset" data-span="21600000" data-i18n="sixHours">6 год</button><button class="et-button small preset" data-span="86400000" data-i18n="oneDay">1 доба</button><span class="divider"></span><button id="prevBtn" class="et-button et-icon" data-i18n-title="previous" data-i18n-aria="previous">‹</button><button id="zoomInBtn" class="et-button et-icon" data-i18n-title="zoomIn" data-i18n-aria="zoomIn">+</button><button id="zoomOutBtn" class="et-button et-icon" data-i18n-title="zoomOut" data-i18n-aria="zoomOut">−</button><button id="nextBtn" class="et-button et-icon" data-i18n-title="next" data-i18n-aria="next">›</button><button id="resetBtn" class="et-button small" data-i18n="fullRange">Весь період</button></div>
           </div>
           <div class="overview-frame"><canvas id="overview" class="overview" tabindex="0" role="img" data-i18n-aria="overviewAria"></canvas><canvas id="overviewSelection" aria-hidden="true"></canvas></div>
-          <form class="date-inputs et-row" id="rangeForm"><label class="et-field"><span data-i18n="from">Від</span><input type="datetime-local" id="fromInput" step="0.001" required data-i18n-aria="rangeStart"></label><label class="et-field"><span data-i18n="to">До</span><input type="datetime-local" id="toInput" step="0.001" required data-i18n-aria="rangeEnd"></label><button class="et-button small" type="submit" data-i18n="show">Показати</button><span class="range-note et-muted et-small" data-i18n="sharedTime">Спільний час для всіх графіків</span></form>
+          <form class="date-inputs et-row" id="rangeForm">
+            <label class="et-field"><span data-i18n="from">Від</span><input type="datetime-local" id="fromInput" step="0.001" required aria-describedby="rangeError" data-i18n-aria="rangeStart"></label>
+            <label class="et-field"><span data-i18n="to">До</span><input type="datetime-local" id="toInput" step="0.001" required aria-describedby="rangeError" data-i18n-aria="rangeEnd"></label>
+            <button class="et-button small" type="submit" data-i18n="show">Показати</button>
+            <span class="range-note et-muted et-small" data-i18n="sharedTime">Спільний час для всіх графіків</span>
+            <p id="rangeError" class="range-error" role="alert" data-i18n="errorRange" hidden></p>
+          </form>
         </div>
         <div class="chart-view-controls">
           <label class="et-check"><input id="measureMode" type="checkbox" disabled aria-controls="measurementReadings" aria-describedby="measureInstructions"><span data-i18n="measureTime">Вимірювання часу</span></label>
           <label class="et-check"><input id="combineCharts" type="checkbox" aria-controls="charts combinedChart"><span data-i18n="combinedChart">Спільний графік</span></label>
           <button id="clearMeasurement" class="et-button small" type="button" data-i18n="clearCursors" hidden>Скинути курсори</button>
+          <a id="readingsLink" class="et-button small" href="#sampleReadings" data-i18n="showReadings" hidden>До показів</a>
         </div>
+        <p id="sampleInstructions" class="sr-only" data-i18n="sampleKeys"></p>
         <p id="measureInstructions" class="et-small et-muted" data-i18n="measureHelp" hidden></p>
         <article id="combinedChart" class="chart-card et-panel" hidden>
           <div class="combined-chart-heading">
             <p class="et-muted" data-i18n="combinedScales">Кожен сигнал має власну шкалу Y.</p>
             <ul id="combinedLegend" class="combined-legend"></ul>
           </div>
-          <canvas id="combinedCanvas" class="chart-canvas combined-canvas" tabindex="0" role="img" data-i18n-aria="combinedChart"></canvas>
+          <canvas id="combinedCanvas" class="chart-canvas combined-canvas" tabindex="0" role="application" data-i18n-aria="combinedChart"></canvas>
           <section class="combined-scale-settings" aria-labelledby="combinedScaleTitle">
             <h2 id="combinedScaleTitle" data-i18n="signalScales">Межі Y сигналів</h2>
             <div id="combinedScaleControls"></div>
@@ -95,9 +104,33 @@ Shift + коліщатко — масштаб Y.
     <footer class="footer et-small et-muted"><span>MFC2000 HMI Graphs Viewer · 2.1</span><span data-i18n="footer">Дата й час — як у файлі HMI. Дані залишаються на вашому пристрої.</span></footer>
   </main>
   <input id="fileInput" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
-  <div class="loading" id="loading" hidden><div class="et-panel loading-box"><div class="spinner" aria-hidden="true"></div><p id="loadingText" role="status"></p><button id="cancelLoad" class="et-button" type="button" data-i18n="cancelLoad">Скасувати</button></div></div>
+  <div class="loading" id="loading" role="dialog" aria-modal="true" aria-labelledby="loadingTitle" hidden>
+    <div class="et-panel loading-box">
+      <h2 id="loadingTitle" class="sr-only" data-i18n="loadingTitle">Відкриття CSV</h2>
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="loadingText" role="status"></p>
+      <button id="cancelLoad" class="et-button" type="button" data-i18n="cancelLoad">Скасувати</button>
+    </div>
+  </div>
   <div id="dragOverlay" class="drag-overlay" data-i18n="drop" hidden>Відпустіть CSV, щоб відкрити</div>
-  <dialog id="help" aria-labelledby="helpTitle"><h2 id="helpTitle" data-i18n="helpTitle">Як переглядати графіки</h2><ul><li data-i18n="helpTime"></li><li data-i18n="helpPan"></li><li data-i18n="helpCursor"></li><li data-i18n="measureHelp"></li><li data-i18n="helpY"></li><li data-i18n="helpManual"></li><li data-i18n="helpDate"></li><li data-i18n="helpOverview"></li><li data-i18n="helpKeys"></li></ul><p class="et-small et-muted" data-i18n="helpPrivacy"></p><div class="dialog-footer"><button class="et-button et-button-primary" id="closeHelp" data-i18n="understood">Зрозуміло</button></div></dialog>
+  <dialog id="help" aria-labelledby="helpTitle">
+    <h2 id="helpTitle" tabindex="-1" autofocus data-i18n="helpTitle">Як переглядати графіки</h2>
+    <ul>
+      <li data-i18n="helpTime"></li>
+      <li data-i18n="helpPan"></li>
+      <li data-i18n="helpCursor"></li>
+      <li data-i18n="sampleKeys"></li>
+      <li data-i18n="measureHelp"></li>
+      <li data-i18n="helpY"></li>
+      <li data-i18n="helpManual"></li>
+      <li data-i18n="helpDate"></li>
+      <li data-i18n="helpOverview"></li>
+      <li data-i18n="helpKeys"></li>
+      <li data-i18n="helpNewFile"></li>
+    </ul>
+    <p class="et-small et-muted" data-i18n="helpPrivacy"></p>
+    <div class="dialog-footer"><button class="et-button et-button-primary" id="closeHelp" data-i18n="understood">Зрозуміло</button></div>
+  </dialog>
   <script src="assets/i18n.js"></script>
   <script src="assets/worker.js"></script>
   <script src="assets/data-utils.js"></script>
