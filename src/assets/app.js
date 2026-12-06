@@ -202,12 +202,12 @@ function mountData(d){
   Object.assign(s,titleInfo(s.name),{visible:true,colorIndex:i});
   const label=element('label','signal'),check=element('input');check.type='checkbox';check.checked=true;check.dataset.signal=i;
   const dot=element('i','signal-color'),text=element('span','signal-text'),signalLabel=element('span','signal-label');text.append(signalLabel,element('span','signal-source',s.name));label.append(check,dot,text);$('signals').append(label);
-  const card=element('article','chart-card et-panel'),head=element('div','chart-heading'),titleWrap=element('div','chart-title'),color=element('i'),title=element('h2');titleWrap.append(color,title);const output=element('output');head.append(titleWrap,output);
+  const card=element('article','chart-card et-panel'),head=element('div','chart-heading'),titleWrap=element('div','chart-title'),color=element('i'),title=element('h2');titleWrap.append(color,title);head.append(titleWrap);
   const canvas=element('canvas','chart-canvas');canvas.tabIndex=0;canvas.setAttribute('role','img');
   const reading=element('div','reading'),readingLabel=element('span'),readingValue=element('strong','','—');reading.append(readingLabel,readingValue);$('readings').append(reading);
   const legend=element('li'),legendDot=element('i','signal-color'),legendLabel=element('span'),legendRange=element('span','et-muted');
   legend.append(legendDot,legendLabel,legendRange);$('combinedLegend').append(legend);
-  const c={index:i,series:s,card,canvas,title,output,reading,readingLabel,readingValue,signalLabel,dot,color,legend,legendDot,legendLabel,legendRange,autoY:true,manualRange:null,yRange:[0,1],geometry:null};
+  const c={index:i,series:s,card,canvas,title,reading,readingLabel,readingValue,signalLabel,dot,color,legend,legendDot,legendLabel,legendRange,autoY:true,manualRange:null,yRange:[0,1],geometry:null};
   card.append(head,...createScaleControls(c),canvas);$('charts').append(card);charts.push(c);translateChart(c);bindChart(c);
   check.addEventListener('change',()=>{s.visible=check.checked;updateChartVisibility();});
  });
@@ -319,7 +319,7 @@ function scheduleDraw(){
 }
 function updateHover(){
  $('cursorTime').textContent=!data?.rows?'—':hover>=0?formatTime(data.times[hover]):tr('cursorHint');if(!data)return;
- for(const c of charts){const s=c.series,val=hover>=0?s.values[hover]:NaN;const text=hover>=0?formatValue(val)+(s.unit?' '+s.unit:''):'';c.output.textContent=text;c.readingValue.textContent=text||'—';}
+ for(const c of charts){const s=c.series,val=hover>=0?s.values[hover]:NaN;const text=hover>=0?formatValue(val)+(s.unit?' '+s.unit:''):'';c.readingValue.textContent=text||'—';}
 }
 function setHover(t){if(!data?.rows)return;const i=nearest(t);hover=Math.abs(data.times[i]-t)>data.gapLimit&&data.times[i]!==t?-1:i;updateHover();scheduleDraw();}
 function updateMeasurement(){
