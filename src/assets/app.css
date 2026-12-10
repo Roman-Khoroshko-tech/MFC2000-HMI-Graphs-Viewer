@@ -105,6 +105,13 @@ button { touch-action: manipulation; }
 }
 .sidebar { align-self: start; min-width: 0; }
 .sidebar[data-fits=true] { position: sticky; top: 1rem; }
+@media (width > 760px) {
+  .sidebar[data-fits=false]:has(.signal-picker[open]) {
+    position: sticky;
+    top: min(1rem, calc(100dvh - var(--sidebar-height) - 1rem));
+    margin-top: var(--picker-offset, 0px);
+  }
+}
 .file-name {
   font-weight: 650;
   font-size: 1.05rem;
@@ -131,12 +138,7 @@ button { touch-action: manipulation; }
 }
 .signal-picker summary:hover, .signal-picker[open] summary { border-color: var(--et-accent); }
 .signal-options { margin-top: .3rem; padding: .4rem .65rem; }
-.signals {
-  max-height: min(44dvh, 20rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-inline: 5px;
-}
+.signals { padding-inline: 5px; }
 .text-button {
   border: 0;
   background: transparent;

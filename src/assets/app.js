@@ -934,7 +934,29 @@ new MutationObserver(scheduleDraw).observe(document.documentElement,{attributes:
 window.addEventListener('resize',scheduleDraw);
 const sidebar=document.querySelectorAll('.sidebar')[0];
 if(sidebar){
- const fitSidebar=()=>{sidebar.dataset.fits=String(sidebar.offsetHeight+32<=window.innerHeight);};
+ const workspace=$('workspace');
+ const summary=signalPicker.querySelector('summary');
+ let openingOffset=0, stickyTop=0;
+ summary.addEventListener('click',()=>{
+  if(signalPicker.open)return;
+  // Keep the summary at its current position when the list expands in flow.
+  openingOffset=sidebar.getBoundingClientRect().top-workspace.getBoundingClientRect().top;
+  stickyTop=parseFloat(getComputedStyle(sidebar).top)||0;
+  sidebar.style.setProperty('--picker-offset',openingOffset+'px');
+ });
+ window.addEventListener('scroll',()=>{
+  if(!signalPicker.open||openingOffset<=0)return;
+  const offset=Math.max(0,stickyTop-workspace.getBoundingClientRect().top);
+  if(offset<openingOffset){
+   openingOffset=offset;
+   sidebar.style.setProperty('--picker-offset',offset+'px');
+  }
+ },{passive:true});
+ const fitSidebar=()=>{
+  const height=sidebar.offsetHeight;
+  sidebar.style.setProperty('--sidebar-height',height+'px');
+  sidebar.dataset.fits=String(height+32<=window.innerHeight);
+ };
  new ResizeObserver(fitSidebar).observe(sidebar);
  window.addEventListener('resize',fitSidebar);
 }
